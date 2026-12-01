@@ -7,20 +7,63 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+<!-- ===== PIN Lock Screen (direct child of body) ===== -->
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-box">
+    <h2>🔒 <span>Daily Stock</span> Manager</h2>
+    <p class="lock-hint">Enter your PIN to continue</p>
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="6"
+           placeholder="••••" autocomplete="off"
+           onkeydown="if(event.key==='Enter')tryUnlock()">
+    <div class="lock-role">Choose role</div>
+    <div class="lock-buttons">
+      <button class="lock-role-btn" onclick="tryUnlock('staff')">👥 Staff</button>
+      <button class="lock-role-btn gold" onclick="tryUnlock('admin')">👤Admin</button>
+    </div>
+    <p class="lock-error" id="lockError"></p>
+  </div>
+</div>
+
+<!-- ===== Drawer ===== -->
+<div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <span class="drawer-title">Menu</span>
+    <button class="btn-del" onclick="closeDrawer()" aria-label="Close menu">✕</button>
+  </div>
+  <nav class="drawer-nav">
+    <button class="drawer-item" data-nav="data" onclick="drawerGo('data')">📋 Daily stock data</button>
+    <button class="drawer-item" data-nav="update" onclick="drawerGo('update')">✅ Daily stock update</button>
+    <button class="drawer-item" data-nav="godown" onclick="drawerGo('godown')">🏬 Godown</button>
+    <button class="drawer-item admin-only" data-nav="shipment" onclick="drawerGo('shipment')">🚚 Shipments</button>
+    <div class="drawer-sep"></div>
+    <button class="drawer-item admin-only" data-nav="alert" onclick="drawerGo('alert')">⚙️ Settings · 🔔 Alert Settings</button>
+    <div class="drawer-sep"></div>
+    <button class="drawer-item" onclick="lockApp()">🔒 Lock / Switch user</button>
+  </nav>
+</aside>
+
 <div class="container">
   <header>
     <div class="header-top">
-      <h1>DAILY STOCK <span>MANAGER</span></h1>
-      <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">🌙</button>
+      <div class="header-left">
+        <button class="theme-toggle" onclick="openDrawer()" aria-label="Open menu">☰</button>
+        <h1>DAILY STOCK <span>MANAGER</span></h1>
+      </div>
+      <div class="header-right">
+        <span class="role-badge" id="roleBadge">—</span>
+        <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">🌙</button>
+      </div>
     </div>
     <p class="sub">Track quantities &amp; collection across the week.</p>
   </header>
 
   <div class="tabs" role="tablist">
-    <button class="active" data-tab="data" onclick="showPage('data', this)">Daily stock</button>
-    <button data-tab="update" onclick="showPage('update', this)">Daily update</button>
+    <button class="active" data-tab="data" onclick="showPage('data', this)">Daily stock data</button>
+    <button data-tab="update" onclick="showPage('update', this)">Daily stock update</button>
     <button data-tab="godown" onclick="showPage('godown', this)">Godown</button>
-    <button data-tab="shipment" onclick="showPage('shipment', this)">Shipments</button>
+    <button class="admin-only" data-tab="shipment" onclick="showPage('shipment', this)">Shipments</button>
   </div>
 
   <div class="days" id="days" role="tablist" aria-label="Select day"></div>
@@ -30,7 +73,7 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <h3>Stock item list <span id="catalogDayBadge" class="badge"></span></h3>
-        <button class="btn-ghost" style="padding:6px 10px; font-size:12px;" onclick="bulkAddItemsToAllDays()">⚡ Load All Items</button>
+        <button class="btn-ghost admin-only" style="padding:6px 10px; font-size:12px;" onclick="bulkAddItemsToAllDays()">⚡ Load All Items</button>
       </div>
       <p class="hint">Tick an item &amp; enter a quantity, then add to the day. Re-adding an existing item merges quantities. Godown items appear here automatically.</p>
       <div class="search-bar">
@@ -83,10 +126,10 @@
         <button class="btn-ghost" onclick="unselectAll()">Unmark all</button>
       </div>
 
-      <button class="primary" onclick="clearCollected()">
+      <button class="primary admin-only" onclick="clearCollected()">
         Remove collected items
       </button>
-      <button class="btn-danger" style="width:100%;margin-top:8px;" onclick="resetDay()">
+      <button class="btn-danger admin-only" style="width:100%;margin-top:8px;" onclick="resetDay()">
         Reset this day entirely
       </button>
     </div>
@@ -94,19 +137,6 @@
 
   <!-- GODOWN -->
   <section id="godown" class="hidden" role="tabpanel">
-    <div class="card">
-      <h3>Godown stock</h3>
-      <p class="hint">Available = current stock. Total = Available + Used (all-time). Use the ⚙ button to set a pack (e.g. 12 bottles per case).</p>
-      <div class="search-bar">
-        <input id="godownSearch" type="text" placeholder="Search godown items…"
-               autocomplete="off"
-               oninput="onGodownSearch(this.value)">
-        <button class="search-clear hidden" id="godownSearchClear"
-                aria-label="Clear search" onclick="clearGodownSearch()">✕</button>
-      </div>
-      <div id="godownList"></div>
-    </div>
-
     <div class="card">
       <h3>Add new godown item</h3>
       <div class="add">
@@ -134,9 +164,22 @@
         </label>
       </div>
     </div>
+
+    <div class="card">
+      <h3>Godown stock</h3>
+      <p class="hint">Available = current stock. Total = Available + Used (all-time). Low-stock items pinned to top.</p>
+      <div class="search-bar">
+        <input id="godownSearch" type="text" placeholder="Search godown items…"
+               autocomplete="off"
+               oninput="onGodownSearch(this.value)">
+        <button class="search-clear hidden" id="godownSearchClear"
+                aria-label="Clear search" onclick="clearGodownSearch()">✕</button>
+      </div>
+      <div id="godownList"></div>
+    </div>
   </section>
 
-  <!-- SHIPMENTS (Separated Page) -->
+  <!-- SHIPMENTS -->
   <section id="shipment" class="hidden" role="tabpanel">
     <div class="card" id="shipmentCard">
       <h3>
@@ -189,6 +232,26 @@
         </button>
       </div>
       <div id="historyList"></div>
+    </div>
+  </section>
+
+  <!-- ALERT SETTINGS -->
+  <section id="alert" class="hidden" role="tabpanel">
+    <div class="card">
+      <h3>🔔 Alert Settings</h3>
+      <p class="hint">
+        For each godown item, choose the <strong>unit</strong> and the <strong>Avail amount</strong>.
+        When the item's available stock reaches that amount, it turns <strong>red</strong> and is pinned
+        to the top of the Godown list. Rules stay active until you change them.
+      </p>
+      <div class="search-bar">
+        <input id="alertSearch" type="text" placeholder="Search items…"
+               autocomplete="off"
+               oninput="onAlertSearch(this.value)">
+        <button class="search-clear hidden" id="alertSearchClear"
+                aria-label="Clear search" onclick="clearAlertSearch()">✕</button>
+      </div>
+      <div id="alertList"></div>
     </div>
   </section>
 </div>
