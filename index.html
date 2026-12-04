@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<!-- ===== PIN Lock Screen (direct child of body) ===== -->
+<!-- ===== PIN Lock Screen ===== -->
 <div class="lock-screen" id="lockScreen">
   <div class="lock-box">
     <h2>🔒 <span>Daily Stock</span> Manager</h2>
@@ -19,7 +19,7 @@
     <div class="lock-role">Choose role</div>
     <div class="lock-buttons">
       <button class="lock-role-btn" onclick="tryUnlock('staff')">👥 Staff</button>
-      <button class="lock-role-btn gold" onclick="tryUnlock('admin')">👤Admin</button>
+      <button class="lock-role-btn gold" onclick="tryUnlock('admin')">👤 Admin</button>
     </div>
     <p class="lock-error" id="lockError"></p>
   </div>
@@ -36,6 +36,7 @@
     <button class="drawer-item" data-nav="data" onclick="drawerGo('data')">📋 Daily stock data</button>
     <button class="drawer-item" data-nav="update" onclick="drawerGo('update')">✅ Daily stock update</button>
     <button class="drawer-item" data-nav="godown" onclick="drawerGo('godown')">🏬 Godown</button>
+    <button class="drawer-item" data-nav="cutlery" onclick="drawerGo('cutlery')">🍴 Cutlery</button>
     <button class="drawer-item admin-only" data-nav="shipment" onclick="drawerGo('shipment')">🚚 Shipments</button>
     <div class="drawer-sep"></div>
     <button class="drawer-item admin-only" data-nav="alert" onclick="drawerGo('alert')">⚙️ Settings · 🔔 Alert Settings</button>
@@ -63,6 +64,7 @@
     <button class="active" data-tab="data" onclick="showPage('data', this)">Daily stock data</button>
     <button data-tab="update" onclick="showPage('update', this)">Daily stock update</button>
     <button data-tab="godown" onclick="showPage('godown', this)">Godown</button>
+    <button data-tab="cutlery" onclick="showPage('cutlery', this)">Cutlery</button>
     <button class="admin-only" data-tab="shipment" onclick="showPage('shipment', this)">Shipments</button>
   </div>
 
@@ -70,16 +72,21 @@
 
   <!-- STOCK DATA -->
   <section id="data" role="tabpanel">
+    <div class="card admin-only hidden" id="pendingCard">
+      <h3>Pending item requests <span class="badge" id="pendingBadge">0</span></h3>
+      <div id="pendingList"></div>
+    </div>
+
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <h3>Stock item list <span id="catalogDayBadge" class="badge"></span></h3>
-        <button class="btn-ghost admin-only" style="padding:6px 10px; font-size:12px;" onclick="bulkAddItemsToAllDays()">⚡ Load All Items</button>
+        <button class="btn-ghost admin-only" style="padding:6px 10px; font-size:12px;"
+                onclick="bulkAddItemsToAllDays()">⚡ Seed godown with defaults</button>
       </div>
-      <p class="hint">Tick an item &amp; enter a quantity, then add to the day. Re-adding an existing item merges quantities. Godown items appear here automatically.</p>
+      <p class="hint">Tick an item &amp; enter a quantity, then add to the day. Re-adding an existing item merges quantities. All items come from the Godown.</p>
       <div class="search-bar">
         <input id="catalogSearch" type="text" placeholder="Search items…"
-               autocomplete="off"
-               oninput="onCatalogSearch(this.value)">
+               autocomplete="off" oninput="onCatalogSearch(this.value)">
         <button class="search-clear hidden" id="catalogSearchClear"
                 aria-label="Clear search" onclick="clearCatalogSearch()">✕</button>
       </div>
@@ -87,15 +94,18 @@
       <button class="primary" id="addSelectedBtn" onclick="addSelected()" disabled>
         Add selected items to daily update →
       </button>
+      <button class="btn-ghost" id="requestNewItemBtn" style="width:100%;margin-top:8px;"
+              onclick="requestNewItem()">📩 Request new item</button>
     </div>
 
-    <div class="card">
-      <h3>Add new item</h3>
+    <div class="card admin-only">
+      <h3>Add new item to godown</h3>
       <div class="add">
         <input id="newName" type="text" placeholder="Item name" maxlength="60"
-               onkeydown="if(event.key==='Enter')addItem()">
-        <button onclick="addItem()">Add</button>
+               onkeydown="if(event.key==='Enter')addGodownItemFromData()">
+        <button onclick="addGodownItemFromData()">Add</button>
       </div>
+      <p class="hint">Creates a godown item with <strong>0 stock</strong>. Restock from the Godown tab.</p>
     </div>
   </section>
 
@@ -103,62 +113,41 @@
   <section id="update" class="hidden" role="tabpanel">
     <div class="card">
       <h3>Daily stock update <span id="dayBadge" class="badge"></span></h3>
-
       <div class="summary-bar">
-        <div class="stat done">
-          <div class="num" id="statCollected">0</div>
-          <div class="lbl">Items collected</div>
-        </div>
-        <div class="stat">
-          <div class="num" id="statTotal">0</div>
-          <div class="lbl">Items total</div>
-        </div>
-        <div class="stat rem">
-          <div class="num" id="statRemaining">0</div>
-          <div class="lbl">Remaining</div>
-        </div>
+        <div class="stat done"><div class="num" id="statCollected">0</div><div class="lbl">Items collected</div></div>
+        <div class="stat"><div class="num" id="statTotal">0</div><div class="lbl">Items total</div></div>
+        <div class="stat rem"><div class="num" id="statRemaining">0</div><div class="lbl">Remaining</div></div>
       </div>
-
       <div id="updateList"></div>
-
       <div class="row-actions">
         <button class="btn-ghost" onclick="selectAllRemaining()">Mark all collected</button>
         <button class="btn-ghost" onclick="unselectAll()">Unmark all</button>
       </div>
-
-      <button class="primary admin-only" onclick="clearCollected()">
-        Remove collected items
-      </button>
-      <button class="btn-danger admin-only" style="width:100%;margin-top:8px;" onclick="resetDay()">
-        Reset this day entirely
-      </button>
+      <button class="primary admin-only" onclick="clearCollected()">Remove collected items</button>
+      <button class="btn-danger admin-only" style="width:100%;margin-top:8px;" onclick="resetDay()">Reset this day entirely</button>
     </div>
   </section>
 
   <!-- GODOWN -->
   <section id="godown" class="hidden" role="tabpanel">
-    <div class="card">
+    <div class="card admin-only">
       <h3>Add new godown item</h3>
       <div class="add">
         <input id="godownName" type="text" placeholder="Item name" maxlength="60"
                onkeydown="if(event.key==='Enter')addGodownItem()">
         <input id="godownQty" type="number" min="1" step="1" placeholder="QTY"
-               inputmode="numeric"
-               onkeydown="if(event.key==='Enter')addGodownItem()">
+               inputmode="numeric" onkeydown="if(event.key==='Enter')addGodownItem()">
         <button onclick="addGodownItem()">Add</button>
       </div>
       <div class="unit-picker" id="godownUnitPicker"></div>
       <p class="hint" style="margin-top:8px;">Base unit — the smallest unit stock is counted in.</p>
-
       <div class="pack-picker">
-        <label class="pack-field">
-          <span>Pack unit (optional)</span>
+        <label class="pack-field"><span>Pack unit (optional)</span>
           <select id="godownPackUnit" onchange="onGodownPackUnitChange()">
             <option value="">— none —</option>
           </select>
         </label>
-        <label class="pack-field">
-          <span>Pieces per pack</span>
+        <label class="pack-field"><span>Pieces per pack</span>
           <input id="godownPackSize" type="number" min="2" step="1" inputmode="numeric"
                  placeholder="e.g. 12" disabled>
         </label>
@@ -170,8 +159,7 @@
       <p class="hint">Available = current stock. Total = Available + Used (all-time). Low-stock items pinned to top.</p>
       <div class="search-bar">
         <input id="godownSearch" type="text" placeholder="Search godown items…"
-               autocomplete="off"
-               oninput="onGodownSearch(this.value)">
+               autocomplete="off" oninput="onGodownSearch(this.value)">
         <button class="search-clear hidden" id="godownSearchClear"
                 aria-label="Clear search" onclick="clearGodownSearch()">✕</button>
       </div>
@@ -179,37 +167,73 @@
     </div>
   </section>
 
+  <!-- CUTLERY -->
+  <section id="cutlery" class="hidden" role="tabpanel">
+    <div class="cutlery-grid">
+      <div class="card admin-only" id="cutleryRegisteredCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h3>① Cutlery registered</h3>
+          <button class="btn-ghost" style="padding:6px 10px; font-size:12px;"
+                  onclick="openCutleryModal()">+ Add</button>
+        </div>
+        <p class="hint">Master catalog. Quantity is what you own — audits never change it. Release removes from service.</p>
+        <div id="cutleryRegisteredList"></div>
+      </div>
+
+      <div class="card" id="cutleryAuditCard">
+        <h3>② Cutlery inventory · audit</h3>
+        <p class="hint">Count what's on the shelf. Counted + Missing + Broken + Damaged + Rust must equal Registered.</p>
+        <div class="search-bar">
+          <input id="cutlerySearch" type="text" placeholder="Search cutlery…"
+                 autocomplete="off" oninput="onCutlerySearch(this.value)">
+          <button class="search-clear hidden" id="cutlerySearchClear"
+                  aria-label="Clear search" onclick="clearCutlerySearch()">✕</button>
+        </div>
+        <div id="cutleryAuditList"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h3>📜 Inventory history <span class="badge" id="cutleryHistoryBadge">0</span></h3>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="cutleryHistoryFilter" class="s-unit-select" style="max-width:180px;"
+                  onchange="renderCutleryHistory()">
+            <option value="">All items</option>
+          </select>
+          <select id="cutleryHistoryMonth" class="s-unit-select" style="max-width:180px;"
+                  onchange="onCutleryMonthChange(this.value)">
+            <option value="">All months</option>
+          </select>
+          <button class="btn-danger admin-only" id="cutleryHistoryDeleteFiltered"
+                  style="padding:8px 12px; font-size:12px;"
+                  onclick="deleteFilteredCutleryHistory()">
+            🗑 Delete filtered
+          </button>
+        </div>
+      </div>
+      <p class="hint">Every save is logged with date &amp; time. Newest first.</p>
+      <div id="cutleryHistoryList"></div>
+    </div>
+  </section>
+
   <!-- SHIPMENTS -->
   <section id="shipment" class="hidden" role="tabpanel">
     <div class="card" id="shipmentCard">
-      <h3>
-        Shipment order
-        <span id="shipmentCountBadge" class="badge">0 items</span>
-      </h3>
+      <h3>Shipment order <span id="shipmentCountBadge" class="badge">0 items</span></h3>
       <p class="hint">Go to the Godown page and tap the <strong>+</strong> button to add items here.</p>
-
       <div class="shipment-meta">
-        <label>
-          <span>Supplier / recipient</span>
+        <label><span>Supplier / recipient</span>
           <input id="shipmentSupplier" type="text" maxlength="80"
-                 placeholder="e.g. Metro Wholesale"
-                 oninput="onShipmentMetaInput()">
-        </label>
-        <label>
-          <span>Order date</span>
-          <input id="shipmentDate" type="date"
-                 onchange="onShipmentMetaInput()">
-        </label>
-        <label class="full">
-          <span>Notes (optional)</span>
+                 placeholder="e.g. Metro Wholesale" oninput="onShipmentMetaInput()"></label>
+        <label><span>Order date</span>
+          <input id="shipmentDate" type="date" onchange="onShipmentMetaInput()"></label>
+        <label class="full"><span>Notes (optional)</span>
           <input id="shipmentNotes" type="text" maxlength="200"
                  placeholder="Delivery instructions, reference #, etc."
-                 oninput="onShipmentMetaInput()">
-        </label>
+                 oninput="onShipmentMetaInput()"></label>
       </div>
-
       <div id="shipmentList"></div>
-
       <div class="row-actions" id="shipmentActions" style="display:none;">
         <button class="btn-ghost" onclick="clearShipment()">Clear all</button>
         <button class="primary" style="margin-top:0;" onclick="downloadShipmentPDF()">Download PDF</button>
@@ -221,15 +245,10 @@
     </div>
 
     <div class="card" id="historyCard">
-      <h3>
-        Shipment history
-        <span id="historyCountBadge" class="badge">0</span>
-      </h3>
+      <h3>Shipment history <span id="historyCountBadge" class="badge">0</span></h3>
       <p class="hint">Completed shipments are saved here. Tap an entry to view, undo, or delete.</p>
       <div class="row-actions" id="historyBulkActions" style="display:none;">
-        <button class="btn-danger" style="width:100%;" onclick="deleteAllHistory()">
-          Delete all history
-        </button>
+        <button class="btn-danger" style="width:100%;" onclick="deleteAllHistory()">Delete all history</button>
       </div>
       <div id="historyList"></div>
     </div>
@@ -242,12 +261,12 @@
       <p class="hint">
         For each godown item, choose the <strong>unit</strong> and the <strong>Avail amount</strong>.
         When the item's available stock reaches that amount, it turns <strong>red</strong> and is pinned
-        to the top of the Godown list. Rules stay active until you change them.
+        to the top of the Godown list. <strong>0 is valid</strong> — the alert fires only when stock hits zero.
+        Rules stay active until you Clear them.
       </p>
       <div class="search-bar">
         <input id="alertSearch" type="text" placeholder="Search items…"
-               autocomplete="off"
-               oninput="onAlertSearch(this.value)">
+               autocomplete="off" oninput="onAlertSearch(this.value)">
         <button class="search-clear hidden" id="alertSearchClear"
                 aria-label="Clear search" onclick="clearAlertSearch()">✕</button>
       </div>
@@ -271,6 +290,71 @@
     <div class="modal-foot">
       <button class="btn-ghost" onclick="undoShipment()">Undo shipment</button>
       <button class="btn-danger" onclick="deleteHistoryEntry()">Delete record</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cutlery add/edit modal -->
+<div class="modal-backdrop hidden" id="cutleryModal" onclick="if(event.target===this)closeCutleryModal()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3 id="cutleryModalTitle">Add cutlery</h3>
+      <button class="btn-del" onclick="closeCutleryModal()" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="pack-field">
+        <span>Image (optional)</span>
+        <input id="cutleryImageFile" type="file" accept="image/*" onchange="onCutleryImagePicked(this)">
+        <input type="hidden" id="cutleryImageUrl" value="">
+      </label>
+      <div id="cutleryImagePreview" style="margin:10px 0; text-align:center;"></div>
+      <button type="button" class="btn-ghost hidden" id="cutleryImageClear"
+              style="width:100%;margin-bottom:6px;"
+              onclick="clearCutleryImage()">✕ Remove image</button>
+
+      <label class="pack-field" style="margin-top:10px;">
+        <span>Cultural name *</span>
+        <input id="cutleryName" type="text" maxlength="60" placeholder="e.g. Chaku">
+      </label>
+      <label class="pack-field" style="margin-top:10px;">
+        <span>Brand (optional)</span>
+        <input id="cutleryBrand" type="text" maxlength="60" placeholder="e.g. stainless steel">
+      </label>
+      <label class="pack-field" style="margin-top:10px;">
+        <span>Registered quantity *</span>
+        <input id="cutleryQty" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 10">
+      </label>
+      <p id="cutleryModalError" style="color:var(--danger); font-size:13px; font-weight:700; min-height:18px; margin-top:8px;"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-ghost" onclick="closeCutleryModal()">Cancel</button>
+      <button class="primary" style="margin-top:0;" onclick="saveCutlery()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cutlery release modal -->
+<div class="modal-backdrop hidden" id="releaseModal" onclick="if(event.target===this)closeReleaseModal()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3 id="releaseModalTitle">Release cutlery</h3>
+      <button class="btn-del" onclick="closeReleaseModal()" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" id="releaseSummary" style="margin-bottom:12px;"></p>
+      <label class="pack-field">
+        <span>Release amount *</span>
+        <input id="releaseAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 2">
+      </label>
+      <label class="pack-field" style="margin-top:10px;">
+        <span>Reason (optional)</span>
+        <input id="releaseReason" type="text" maxlength="200" placeholder="e.g. old, replaced">
+      </label>
+      <p id="releaseModalError" style="color:var(--danger); font-size:13px; font-weight:700; min-height:18px; margin-top:8px;"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-ghost" onclick="closeReleaseModal()">Cancel</button>
+      <button class="primary" style="margin-top:0;" onclick="confirmRelease()">Release</button>
     </div>
   </div>
 </div>
