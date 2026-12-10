@@ -11,37 +11,64 @@
 <!-- ===== PIN Lock Screen ===== -->
 <div class="lock-screen" id="lockScreen">
   <div class="lock-box">
-    <h2>🔒 <span>Daily Stock</span> Manager</h2>
+    <h2>
+      <svg class="icon" viewBox="0 0 24 24" style="width:24px;height:24px;vertical-align:-4px;margin-right:6px;"><path fill="currentColor" d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+      <span>Daily Stock</span> Manager
+    </h2>
     <p class="lock-hint">Enter your PIN to continue</p>
     <input id="pinInput" type="password" inputmode="numeric" maxlength="6"
-           placeholder="••••" autocomplete="off"
-           onkeydown="if(event.key==='Enter')tryUnlock()">
+           placeholder="••••" autocomplete="off">
     <div class="lock-role">Choose role</div>
     <div class="lock-buttons">
-      <button class="lock-role-btn" onclick="tryUnlock('staff')">👥 Staff</button>
-      <button class="lock-role-btn gold" onclick="tryUnlock('admin')">👤 Admin</button>
+      <button type="button" class="lock-role-btn" onclick="window.__lockTry && window.__lockTry('staff')">Staff</button>
+      <button type="button" class="lock-role-btn gold" onclick="window.__lockTry && window.__lockTry('admin')">Admin</button>
     </div>
     <p class="lock-error" id="lockError"></p>
   </div>
 </div>
 
 <!-- ===== Drawer ===== -->
-<div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
+<div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="window.closeDrawer && window.closeDrawer()"></div>
 <aside class="drawer" id="drawer" aria-hidden="true">
   <div class="drawer-head">
     <span class="drawer-title">Menu</span>
-    <button class="btn-del" onclick="closeDrawer()" aria-label="Close menu">✕</button>
+    <button class="btn-del" onclick="window.closeDrawer && window.closeDrawer()" aria-label="Close menu">✕</button>
   </div>
   <nav class="drawer-nav">
-    <button class="drawer-item" data-nav="data" onclick="drawerGo('data')">📋 Daily stock data</button>
-    <button class="drawer-item" data-nav="update" onclick="drawerGo('update')">✅ Daily stock update</button>
-    <button class="drawer-item" data-nav="godown" onclick="drawerGo('godown')">🏬 Godown</button>
-    <button class="drawer-item" data-nav="cutlery" onclick="drawerGo('cutlery')">🍴 Cutlery</button>
-    <button class="drawer-item admin-only" data-nav="shipment" onclick="drawerGo('shipment')">🚚 Shipments</button>
+    <button class="drawer-item" data-nav="data" onclick="window.drawerGo && window.drawerGo('data')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/></svg>
+      Daily stock data
+    </button>
+    <button class="drawer-item" data-nav="update" onclick="window.drawerGo && window.drawerGo('update')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+      Daily stock update
+    </button>
+    <button class="drawer-item" data-nav="godown" onclick="window.drawerGo && window.drawerGo('godown')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4c-1.1 0-2 .9-2 2v3.01c0 .72.43 1.34 1.06 1.65V20c0 1.1.9 2 2 2h13.88c1.1 0 2-.9 2-2V8.66c.63-.31 1.06-.93 1.06-1.65V4c0-1.1-.9-2-2-2zM9 18H7v-6h2v6zm4 0h-2v-6h2v6zm4 0h-2v-6h2v6zM4 4h16v3H4V4z"/></svg>
+      Godown
+    </button>
+    <button class="drawer-item" data-nav="cutlery" onclick="window.drawerGo && window.drawerGo('cutlery')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M11 2v9H8.5V2H6.5v9H4V2H2v11c0 2.21 1.79 4 4 4h1v5h2v-5h1c2.21 0 4-1.79 4-4V2h-3zm7 0v20h2V2h-2z"/></svg>
+      Cutlery
+    </button>
+    <button class="drawer-item admin-only" data-nav="reports" onclick="window.drawerGo && window.drawerGo('reports')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
+      Reports
+    </button>
+    <button class="drawer-item admin-only" data-nav="shipment" onclick="window.drawerGo && window.drawerGo('shipment')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-1.5 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+      Shipments
+    </button>
     <div class="drawer-sep"></div>
-    <button class="drawer-item admin-only" data-nav="alert" onclick="drawerGo('alert')">⚙️ Settings · 🔔 Alert Settings</button>
+    <button class="drawer-item admin-only" data-nav="alert" onclick="window.drawerGo && window.drawerGo('alert')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+      Settings
+    </button>
     <div class="drawer-sep"></div>
-    <button class="drawer-item" onclick="lockApp()">🔒 Lock / Switch user</button>
+    <button class="drawer-item" onclick="window.lockApp && window.lockApp()">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+      Lock / Switch user
+    </button>
   </nav>
 </aside>
 
@@ -49,23 +76,25 @@
   <header>
     <div class="header-top">
       <div class="header-left">
-        <button class="theme-toggle" onclick="openDrawer()" aria-label="Open menu">☰</button>
+        <button class="theme-toggle" onclick="window.openDrawer && window.openDrawer()" aria-label="Open menu">
+          <svg class="icon" viewBox="0 0 24 24" style="width:24px;height:24px;"><path fill="currentColor" d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        </button>
         <h1>DAILY STOCK <span>MANAGER</span></h1>
       </div>
       <div class="header-right">
         <span class="role-badge" id="roleBadge">—</span>
-        <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">🌙</button>
+        <button id="themeToggle" class="theme-toggle" onclick="window.toggleTheme && window.toggleTheme()" aria-label="Toggle theme">🌙</button>
       </div>
     </div>
     <p class="sub">Track quantities &amp; collection across the week.</p>
   </header>
 
   <div class="tabs" role="tablist">
-    <button class="active" data-tab="data" onclick="showPage('data', this)">Daily stock data</button>
-    <button data-tab="update" onclick="showPage('update', this)">Daily stock update</button>
-    <button data-tab="godown" onclick="showPage('godown', this)">Godown</button>
-    <button data-tab="cutlery" onclick="showPage('cutlery', this)">Cutlery</button>
-    <button class="admin-only" data-tab="shipment" onclick="showPage('shipment', this)">Shipments</button>
+    <button class="active" data-tab="data" onclick="window.showPage && window.showPage('data', this)">Daily stock data</button>
+    <button data-tab="update" onclick="window.showPage && window.showPage('update', this)">Daily stock update</button>
+    <button data-tab="godown" onclick="window.showPage && window.showPage('godown', this)">Godown</button>
+    <button data-tab="cutlery" onclick="window.showPage && window.showPage('cutlery', this)">Cutlery</button>
+    <button class="admin-only" data-tab="shipment" onclick="window.showPage && window.showPage('shipment', this)">Shipments</button>
   </div>
 
   <div class="days" id="days" role="tablist" aria-label="Select day"></div>
@@ -81,29 +110,29 @@
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <h3>Stock item list <span id="catalogDayBadge" class="badge"></span></h3>
         <button class="btn-ghost admin-only" style="padding:6px 10px; font-size:12px;"
-                onclick="bulkAddItemsToAllDays()">⚡ Seed godown with defaults</button>
+                onclick="window.bulkAddItemsToAllDays && window.bulkAddItemsToAllDays()">⚡ Seed godown with defaults</button>
       </div>
-      <p class="hint">Tick an item &amp; enter a quantity, then add to the day. Re-adding an existing item merges quantities. All items come from the Godown.</p>
+      <p class="hint">Tick an item &amp; enter a quantity, pick a unit, then add to the day. Re-adding an existing item merges quantities. All items come from the Godown.</p>
       <div class="search-bar">
         <input id="catalogSearch" type="text" placeholder="Search items…"
-               autocomplete="off" oninput="onCatalogSearch(this.value)">
+               autocomplete="off" oninput="window.onCatalogSearch && window.onCatalogSearch(this.value)">
         <button class="search-clear hidden" id="catalogSearchClear"
-                aria-label="Clear search" onclick="clearCatalogSearch()">✕</button>
+                aria-label="Clear search" onclick="window.clearCatalogSearch && window.clearCatalogSearch()">✕</button>
       </div>
       <div id="catalog"></div>
-      <button class="primary" id="addSelectedBtn" onclick="addSelected()" disabled>
+      <button class="primary" id="addSelectedBtn" onclick="window.addSelected && window.addSelected()" disabled>
         Add selected items to daily update →
       </button>
       <button class="btn-ghost" id="requestNewItemBtn" style="width:100%;margin-top:8px;"
-              onclick="requestNewItem()">📩 Request new item</button>
+              onclick="window.requestNewItem && window.requestNewItem()">📩 Request new item</button>
     </div>
 
     <div class="card admin-only">
       <h3>Add new item to godown</h3>
       <div class="add">
         <input id="newName" type="text" placeholder="Item name" maxlength="60"
-               onkeydown="if(event.key==='Enter')addGodownItemFromData()">
-        <button onclick="addGodownItemFromData()">Add</button>
+               onkeydown="if(event.key==='Enter'&&window.addGodownItemFromData)window.addGodownItemFromData()">
+        <button onclick="window.addGodownItemFromData && window.addGodownItemFromData()">Add</button>
       </div>
       <p class="hint">Creates a godown item with <strong>0 stock</strong>. Restock from the Godown tab.</p>
     </div>
@@ -120,11 +149,11 @@
       </div>
       <div id="updateList"></div>
       <div class="row-actions">
-        <button class="btn-ghost" onclick="selectAllRemaining()">Mark all collected</button>
-        <button class="btn-ghost" onclick="unselectAll()">Unmark all</button>
+        <button class="btn-ghost" onclick="window.selectAllRemaining && window.selectAllRemaining()">Mark all collected</button>
+        <button class="btn-ghost" onclick="window.unselectAll && window.unselectAll()">Unmark all</button>
       </div>
-      <button class="primary admin-only" onclick="clearCollected()">Remove collected items</button>
-      <button class="btn-danger admin-only" style="width:100%;margin-top:8px;" onclick="resetDay()">Reset this day entirely</button>
+      <button class="primary admin-only" onclick="window.clearCollected && window.clearCollected()">Remove collected items</button>
+      <button class="btn-danger admin-only" style="width:100%;margin-top:8px;" onclick="window.resetDay && window.resetDay()">Reset this day entirely</button>
     </div>
   </section>
 
@@ -134,16 +163,16 @@
       <h3>Add new godown item</h3>
       <div class="add">
         <input id="godownName" type="text" placeholder="Item name" maxlength="60"
-               onkeydown="if(event.key==='Enter')addGodownItem()">
+               onkeydown="if(event.key==='Enter'&&window.addGodownItem)window.addGodownItem()">
         <input id="godownQty" type="number" min="1" step="1" placeholder="QTY"
-               inputmode="numeric" onkeydown="if(event.key==='Enter')addGodownItem()">
-        <button onclick="addGodownItem()">Add</button>
+               inputmode="numeric" onkeydown="if(event.key==='Enter'&&window.addGodownItem)window.addGodownItem()">
+        <button onclick="window.addGodownItem && window.addGodownItem()">Add</button>
       </div>
       <div class="unit-picker" id="godownUnitPicker"></div>
       <p class="hint" style="margin-top:8px;">Base unit — the smallest unit stock is counted in.</p>
       <div class="pack-picker">
         <label class="pack-field"><span>Pack unit (optional)</span>
-          <select id="godownPackUnit" onchange="onGodownPackUnitChange()">
+          <select id="godownPackUnit" onchange="window.onGodownPackUnitChange && window.onGodownPackUnitChange()">
             <option value="">— none —</option>
           </select>
         </label>
@@ -159,9 +188,9 @@
       <p class="hint">Available = current stock. Total = Available + Used (all-time). Low-stock items pinned to top.</p>
       <div class="search-bar">
         <input id="godownSearch" type="text" placeholder="Search godown items…"
-               autocomplete="off" oninput="onGodownSearch(this.value)">
+               autocomplete="off" oninput="window.onGodownSearch && window.onGodownSearch(this.value)">
         <button class="search-clear hidden" id="godownSearchClear"
-                aria-label="Clear search" onclick="clearGodownSearch()">✕</button>
+                aria-label="Clear search" onclick="window.clearGodownSearch && window.clearGodownSearch()">✕</button>
       </div>
       <div id="godownList"></div>
     </div>
@@ -174,7 +203,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <h3>① Cutlery registered</h3>
           <button class="btn-ghost" style="padding:6px 10px; font-size:12px;"
-                  onclick="openCutleryModal()">+ Add</button>
+                  onclick="window.openCutleryModal && window.openCutleryModal()">+ Add</button>
         </div>
         <p class="hint">Master catalog. Quantity is what you own — audits never change it. Release removes from service.</p>
         <div id="cutleryRegisteredList"></div>
@@ -185,9 +214,9 @@
         <p class="hint">Count what's on the shelf. Counted + Missing + Broken + Damaged + Rust must equal Registered.</p>
         <div class="search-bar">
           <input id="cutlerySearch" type="text" placeholder="Search cutlery…"
-                 autocomplete="off" oninput="onCutlerySearch(this.value)">
+                 autocomplete="off" oninput="window.onCutlerySearch && window.onCutlerySearch(this.value)">
           <button class="search-clear hidden" id="cutlerySearchClear"
-                  aria-label="Clear search" onclick="clearCutlerySearch()">✕</button>
+                  aria-label="Clear search" onclick="window.clearCutlerySearch && window.clearCutlerySearch()">✕</button>
         </div>
         <div id="cutleryAuditList"></div>
       </div>
@@ -198,22 +227,58 @@
         <h3>📜 Inventory history <span class="badge" id="cutleryHistoryBadge">0</span></h3>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <select id="cutleryHistoryFilter" class="s-unit-select" style="max-width:180px;"
-                  onchange="renderCutleryHistory()">
+                  onchange="window.renderCutleryHistory && window.renderCutleryHistory()">
             <option value="">All items</option>
           </select>
           <select id="cutleryHistoryMonth" class="s-unit-select" style="max-width:180px;"
-                  onchange="onCutleryMonthChange(this.value)">
+                  onchange="window.onCutleryMonthChange && window.onCutleryMonthChange(this.value)">
             <option value="">All months</option>
           </select>
           <button class="btn-danger admin-only" id="cutleryHistoryDeleteFiltered"
                   style="padding:8px 12px; font-size:12px;"
-                  onclick="deleteFilteredCutleryHistory()">
+                  onclick="window.deleteFilteredCutleryHistory && window.deleteFilteredCutleryHistory()">
             🗑 Delete filtered
           </button>
         </div>
       </div>
       <p class="hint">Every save is logged with date &amp; time. Newest first.</p>
       <div id="cutleryHistoryList"></div>
+    </div>
+  </section>
+
+  <!-- REPORTS (drawer only) -->
+  <section id="reports" class="hidden" role="tabpanel">
+    <div class="card">
+      <h3>📊 Collected items — history <span class="badge" id="reportsBadge">0</span></h3>
+      <p class="hint">
+        Shows every item currently marked <strong>collected</strong>, grouped by when it was collected.
+        Use the period picker for this/last week, this/last month, or any past month.
+      </p>
+
+      <div class="pack-picker">
+        <label class="pack-field"><span>Period</span>
+          <select id="reportsPeriod" onchange="window.onReportsPeriodChange && window.onReportsPeriodChange(this.value)">
+            <option value="this-week">This week (Mon–Sun)</option>
+            <option value="last-week">Last week</option>
+            <option value="this-month" selected>This month</option>
+            <option value="last-month">Last month</option>
+            <option value="custom-month">Pick a month…</option>
+          </select>
+        </label>
+        <label class="pack-field" id="reportsMonthWrap" style="display:none;">
+          <span>Month</span>
+          <select id="reportsMonth" onchange="window.onReportsMonthChange && window.onReportsMonthChange(this.value)"></select>
+        </label>
+      </div>
+
+      <div class="search-bar">
+        <input id="reportsSearch" type="text" placeholder="Search items…"
+               autocomplete="off" oninput="window.onReportsSearch && window.onReportsSearch(this.value)">
+        <button class="search-clear hidden" id="reportsSearchClear"
+                aria-label="Clear search" onclick="window.clearReportsSearch && window.clearReportsSearch()">✕</button>
+      </div>
+
+      <div id="reportsList"></div>
     </div>
   </section>
 
@@ -225,22 +290,22 @@
       <div class="shipment-meta">
         <label><span>Supplier / recipient</span>
           <input id="shipmentSupplier" type="text" maxlength="80"
-                 placeholder="e.g. Metro Wholesale" oninput="onShipmentMetaInput()"></label>
+                 placeholder="e.g. Metro Wholesale" oninput="window.onShipmentMetaInput && window.onShipmentMetaInput()"></label>
         <label><span>Order date</span>
-          <input id="shipmentDate" type="date" onchange="onShipmentMetaInput()"></label>
+          <input id="shipmentDate" type="date" onchange="window.onShipmentMetaInput && window.onShipmentMetaInput()"></label>
         <label class="full"><span>Notes (optional)</span>
           <input id="shipmentNotes" type="text" maxlength="200"
                  placeholder="Delivery instructions, reference #, etc."
-                 oninput="onShipmentMetaInput()"></label>
+                 oninput="window.onShipmentMetaInput && window.onShipmentMetaInput()"></label>
       </div>
       <div id="shipmentList"></div>
       <div class="row-actions" id="shipmentActions" style="display:none;">
-        <button class="btn-ghost" onclick="clearShipment()">Clear all</button>
-        <button class="primary" style="margin-top:0;" onclick="downloadShipmentPDF()">Download PDF</button>
+        <button class="btn-ghost" onclick="window.clearShipment && window.clearShipment()">Clear all</button>
+        <button class="primary" style="margin-top:0;" onclick="window.downloadShipmentPDF && window.downloadShipmentPDF()">Download PDF</button>
       </div>
       <div class="row-actions" id="shipmentActionRow2" style="display:none;">
-        <button class="btn-ghost" id="shareShipmentBtn" onclick="shareShipmentPDF()">Share PDF</button>
-        <button class="btn-ghost" id="markShippedBtn" onclick="markShipped()">Mark shipped ✓</button>
+        <button class="btn-ghost" id="shareShipmentBtn" onclick="window.shareShipmentPDF && window.shareShipmentPDF()">Share PDF</button>
+        <button class="btn-ghost" id="markShippedBtn" onclick="window.markShipped && window.markShipped()">Mark shipped ✓</button>
       </div>
     </div>
 
@@ -248,14 +313,28 @@
       <h3>Shipment history <span id="historyCountBadge" class="badge">0</span></h3>
       <p class="hint">Completed shipments are saved here. Tap an entry to view, undo, or delete.</p>
       <div class="row-actions" id="historyBulkActions" style="display:none;">
-        <button class="btn-danger" style="width:100%;" onclick="deleteAllHistory()">Delete all history</button>
+        <button class="btn-danger" style="width:100%;" onclick="window.deleteAllHistory && window.deleteAllHistory()">Delete all history</button>
       </div>
       <div id="historyList"></div>
     </div>
   </section>
 
-  <!-- ALERT SETTINGS -->
+  <!-- SETTINGS / ALERT SETTINGS -->
   <section id="alert" class="hidden" role="tabpanel">
+    <!-- APP COLOR SETTINGS -->
+    <div class="card">
+      <h3>🎨 App Color</h3>
+      <p class="hint">Choose an accent color for the app.</p>
+      <div class="color-picker" id="colorPicker">
+        <button class="color-swatch active" data-color="gold" style="--swatch:#f4bd22;" title="Gold"></button>
+        <button class="color-swatch" data-color="blue" style="--swatch:#3b82f6;" title="Blue"></button>
+        <button class="color-swatch" data-color="green" style="--swatch:#22c55e;" title="Green"></button>
+        <button class="color-swatch" data-color="red" style="--swatch:#ef4444;" title="Red"></button>
+        <button class="color-swatch" data-color="purple" style="--swatch:#a855f7;" title="Purple"></button>
+        <button class="color-swatch" data-color="teal" style="--swatch:#14b8a6;" title="Teal"></button>
+      </div>
+    </div>
+
     <div class="card">
       <h3>🔔 Alert Settings</h3>
       <p class="hint">
@@ -266,9 +345,9 @@
       </p>
       <div class="search-bar">
         <input id="alertSearch" type="text" placeholder="Search items…"
-               autocomplete="off" oninput="onAlertSearch(this.value)">
+               autocomplete="off" oninput="window.onAlertSearch && window.onAlertSearch(this.value)">
         <button class="search-clear hidden" id="alertSearchClear"
-                aria-label="Clear search" onclick="clearAlertSearch()">✕</button>
+                aria-label="Clear search" onclick="window.clearAlertSearch && window.clearAlertSearch()">✕</button>
       </div>
       <div id="alertList"></div>
     </div>
@@ -276,41 +355,41 @@
 </div>
 
 <!-- Shipment detail modal -->
-<div class="modal-backdrop hidden" id="historyModal" onclick="if(event.target===this)closeHistoryModal()">
+<div class="modal-backdrop hidden" id="historyModal" onclick="if(event.target===this&&window.closeHistoryModal)window.closeHistoryModal()">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-head">
       <h3 id="modalTitle">Shipment</h3>
-      <button class="btn-del" onclick="closeHistoryModal()" aria-label="Close">✕</button>
+      <button class="btn-del" onclick="window.closeHistoryModal && window.closeHistoryModal()" aria-label="Close">✕</button>
     </div>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-foot">
-      <button class="btn-ghost" onclick="downloadHistoryPDF()">Download PDF</button>
-      <button class="btn-ghost" onclick="shareHistoryPDF()">Share</button>
+      <button class="btn-ghost" onclick="window.downloadHistoryPDF && window.downloadHistoryPDF()">Download PDF</button>
+      <button class="btn-ghost" onclick="window.shareHistoryPDF && window.shareHistoryPDF()">Share</button>
     </div>
     <div class="modal-foot">
-      <button class="btn-ghost" onclick="undoShipment()">Undo shipment</button>
-      <button class="btn-danger" onclick="deleteHistoryEntry()">Delete record</button>
+      <button class="btn-ghost" onclick="window.undoShipment && window.undoShipment()">Undo shipment</button>
+      <button class="btn-danger" onclick="window.deleteHistoryEntry && window.deleteHistoryEntry()">Delete record</button>
     </div>
   </div>
 </div>
 
 <!-- Cutlery add/edit modal -->
-<div class="modal-backdrop hidden" id="cutleryModal" onclick="if(event.target===this)closeCutleryModal()">
+<div class="modal-backdrop hidden" id="cutleryModal" onclick="if(event.target===this&&window.closeCutleryModal)window.closeCutleryModal()">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-head">
       <h3 id="cutleryModalTitle">Add cutlery</h3>
-      <button class="btn-del" onclick="closeCutleryModal()" aria-label="Close">✕</button>
+      <button class="btn-del" onclick="window.closeCutleryModal && window.closeCutleryModal()" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
       <label class="pack-field">
         <span>Image (optional)</span>
-        <input id="cutleryImageFile" type="file" accept="image/*" onchange="onCutleryImagePicked(this)">
+        <input id="cutleryImageFile" type="file" accept="image/*" onchange="window.onCutleryImagePicked && window.onCutleryImagePicked(this)">
         <input type="hidden" id="cutleryImageUrl" value="">
       </label>
       <div id="cutleryImagePreview" style="margin:10px 0; text-align:center;"></div>
       <button type="button" class="btn-ghost hidden" id="cutleryImageClear"
               style="width:100%;margin-bottom:6px;"
-              onclick="clearCutleryImage()">✕ Remove image</button>
+              onclick="window.clearCutleryImage && window.clearCutleryImage()">✕ Remove image</button>
 
       <label class="pack-field" style="margin-top:10px;">
         <span>Cultural name *</span>
@@ -327,18 +406,18 @@
       <p id="cutleryModalError" style="color:var(--danger); font-size:13px; font-weight:700; min-height:18px; margin-top:8px;"></p>
     </div>
     <div class="modal-foot">
-      <button class="btn-ghost" onclick="closeCutleryModal()">Cancel</button>
-      <button class="primary" style="margin-top:0;" onclick="saveCutlery()">Save</button>
+      <button class="btn-ghost" onclick="window.closeCutleryModal && window.closeCutleryModal()">Cancel</button>
+      <button class="primary" style="margin-top:0;" onclick="window.saveCutlery && window.saveCutlery()">Save</button>
     </div>
   </div>
 </div>
 
 <!-- Cutlery release modal -->
-<div class="modal-backdrop hidden" id="releaseModal" onclick="if(event.target===this)closeReleaseModal()">
+<div class="modal-backdrop hidden" id="releaseModal" onclick="if(event.target===this&&window.closeReleaseModal)window.closeReleaseModal()">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-head">
       <h3 id="releaseModalTitle">Release cutlery</h3>
-      <button class="btn-del" onclick="closeReleaseModal()" aria-label="Close">✕</button>
+      <button class="btn-del" onclick="window.closeReleaseModal && window.closeReleaseModal()" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
       <p class="hint" id="releaseSummary" style="margin-bottom:12px;"></p>
@@ -353,13 +432,61 @@
       <p id="releaseModalError" style="color:var(--danger); font-size:13px; font-weight:700; min-height:18px; margin-top:8px;"></p>
     </div>
     <div class="modal-foot">
-      <button class="btn-ghost" onclick="closeReleaseModal()">Cancel</button>
-      <button class="primary" style="margin-top:0;" onclick="confirmRelease()">Release</button>
+      <button class="btn-ghost" onclick="window.closeReleaseModal && window.closeReleaseModal()">Cancel</button>
+      <button class="primary" style="margin-top:0;" onclick="window.confirmRelease && window.confirmRelease()">Release</button>
     </div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- Login Fallback + Color Setup -->
+<script>
+(function(){
+  var PINS = { admin: "1234", staff: "0000" };
+  window.__lockTry = function (role) {
+    var pinEl = document.getElementById("pinInput");
+    var errEl = document.getElementById("lockError");
+    if (!pinEl || !errEl) return;
+    var pin = (pinEl.value || "").trim();
+    if (!pin) { errEl.textContent = "Enter PIN"; return; }
+    var matchedRole = role;
+    if (!matchedRole) {
+      if (pin === PINS.admin) matchedRole = "admin";
+      else if (pin === PINS.staff) matchedRole = "staff";
+      else { errEl.textContent = "Incorrect PIN"; pinEl.value = ""; return; }
+    } else if (pin !== PINS[matchedRole]) {
+      errEl.textContent = "Incorrect PIN"; pinEl.value = ""; return;
+    }
+    errEl.textContent = "";
+    pinEl.value = "";
+    if (typeof window.setRole === "function") {
+      window.setRole(matchedRole);
+      if (typeof window.render === "function") { try { window.render(); } catch(e) { console.error(e); } }
+      if (typeof window.toast === "function") window.toast(matchedRole === "admin" ? "Admin unlocked" : "Staff unlocked");
+    } else {
+      document.getElementById("lockScreen").classList.add("hidden");
+      document.body.setAttribute("data-role", matchedRole);
+      var badge = document.getElementById("roleBadge");
+      if (badge) badge.textContent = matchedRole === "admin" ? "Admin" : "Staff";
+      if (matchedRole === "staff") {
+        document.querySelectorAll(".admin-only").forEach(function(el){ el.classList.add("hidden"); });
+      }
+    }
+  };
+  document.addEventListener("DOMContentLoaded", function(){
+    var pinEl = document.getElementById("pinInput");
+    if (pinEl) pinEl.addEventListener("keydown", function(e){
+      if (e.key === "Enter") { e.preventDefault(); window.__lockTry(); }
+    });
+    if (pinEl) pinEl.focus();
+    
+    // Set initial color if saved
+    var savedColor = localStorage.getItem("stockColor") || "gold";
+    document.documentElement.setAttribute("data-color", savedColor);
+  });
+})();
+</script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script type="module" src="script.js"></script>
