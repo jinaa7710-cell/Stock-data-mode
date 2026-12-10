@@ -81,7 +81,7 @@ function applyTheme(theme) {
   currentTheme = theme;
   document.documentElement.setAttribute("data-theme", theme);
   const btn = document.getElementById("themeToggle");
-  if (btn) btn.innerHTML = theme === "dark" ? "🌙" : "☀️";
+  if (btn) btn.innerHTML = theme === "dark" ? "⏾" : "☀︎";
   localStorage.setItem(THEME_KEY, theme);
 }
 window.toggleTheme = function () { applyTheme(currentTheme === "dark" ? "light" : "dark"); };
