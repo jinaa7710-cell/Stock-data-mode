@@ -25,69 +25,55 @@ const storage = getStorage(app);
 const DOC_REF = doc(db, "stockApp", "data");
 
 /* ============================================================
-   STAFF RESTRICTIONS — PINs
+   ROLE / PIN
    ============================================================ */
 const PINS = { admin: "1234", staff: "0000" };
 let currentRole = null;
 
-function setRole(role) {
+window.setRole = function (role) {
   currentRole = role;
   document.body.setAttribute("data-role", role || "");
   const badge = document.getElementById("roleBadge");
-  if (badge) badge.textContent = role === "admin" ? "🛡️ Admin" : role === "staff" ? "👷 Staff" : "—";
+  if (badge) badge.textContent = role === "admin" ? "Admin" : role === "staff" ? "Staff" : "—";
   const lock = document.getElementById("lockScreen");
   if (lock) lock.classList.toggle("hidden", !!role);
-  applyRoleToUI();
-}
+  try { applyRoleToUI(); } catch (e) { console.error("applyRoleToUI failed:", e); }
+};
 
 function applyRoleToUI() {
   const isStaff = currentRole === "staff";
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", isStaff));
   const visible = [...document.querySelectorAll('[role="tabpanel"]')]
     .filter(sec => !sec.classList.contains("hidden")).map(s => s.id);
-  const restrictedForStaff = ["shipment", "alert"];
+  const restrictedForStaff = ["shipment", "alert", "reports"];
   if (isStaff && visible.some(v => restrictedForStaff.includes(v))) {
-    showPage("data", document.querySelector('.tabs button[data-tab="data"]'));
+    window.showPage("data", document.querySelector('.tabs button[data-tab="data"]'));
   }
   document.querySelectorAll('.drawer-item.admin-only').forEach(el => el.classList.toggle("hidden", isStaff));
 }
 
 window.tryUnlock = function (role) {
-  const pinEl = document.getElementById("pinInput");
-  const errEl = document.getElementById("lockError");
-  const pin = pinEl.value.trim();
-  if (!pin) { errEl.textContent = "Enter PIN"; return; }
-  let matchedRole = role;
-  if (!matchedRole) {
-    if (pin === PINS.admin) matchedRole = "admin";
-    else if (pin === PINS.staff) matchedRole = "staff";
-    else { errEl.textContent = "Incorrect PIN"; pinEl.value = ""; return; }
-  } else if (pin !== PINS[matchedRole]) {
-    errEl.textContent = "Incorrect PIN"; pinEl.value = ""; return;
-  }
-  errEl.textContent = ""; pinEl.value = "";
-  setRole(matchedRole);
-  toast(matchedRole === "admin" ? "🛡️ Admin unlocked" : "👷 Staff unlocked");
-  render();
+  return window.__lockTry(role);
 };
 
 window.lockApp = function () {
-  setRole(null); closeDrawer();
+  window.setRole(null);
+  window.closeDrawer();
   const pinEl = document.getElementById("pinInput");
   if (pinEl) { pinEl.value = ""; pinEl.focus(); }
   const errEl = document.getElementById("lockError");
   if (errEl) errEl.textContent = "";
-  toast("App locked");
+  window.toast("App locked");
 };
 
 function requireAdmin(actionName) {
   if (currentRole === "admin") return true;
-  toast(`🚫 ${actionName} is admin-only`);
+  window.toast(`🚫 ${actionName} is admin-only`);
   return false;
 }
 
 /* ============================================================
-   THEME
+   THEME / COLOR
    ============================================================ */
 const THEME_KEY = "stockTheme";
 let currentTheme = localStorage.getItem(THEME_KEY) || "dark";
@@ -95,16 +81,28 @@ function applyTheme(theme) {
   currentTheme = theme;
   document.documentElement.setAttribute("data-theme", theme);
   const btn = document.getElementById("themeToggle");
-  if (btn) btn.textContent = theme === "dark" ? "🌙" : "☀️";
+  if (btn) btn.innerHTML = theme === "dark" ? "🌙" : "☀️";
   localStorage.setItem(THEME_KEY, theme);
 }
 window.toggleTheme = function () { applyTheme(currentTheme === "dark" ? "light" : "dark"); };
+
+const COLOR_KEY = "stockColor";
+let currentColor = localStorage.getItem(COLOR_KEY) || "gold";
+window.setAppColor = function (color) {
+  currentColor = color;
+  document.documentElement.setAttribute("data-color", color);
+  localStorage.setItem(COLOR_KEY, color);
+  // Update active swatch UI
+  document.querySelectorAll(".color-swatch").forEach(el => {
+    el.classList.toggle("active", el.dataset.color === color);
+  });
+};
 
 /* ============================================================
    STATE
    ============================================================ */
 const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-const UNITS = ["can","bag","pack","bottle","case","dozen","bundle","piece"];
+const UNITS = ["can","bag","pack","bottle","case","dozen","bundle","piece","kilogram","gram"];
 const defaultItems = [
   "Black coffee","YeYe coffee","Coast milk","Cereal","Corn flakes","Chocos","Honey",
   "Peanut butter","Crumpy","Jam","Cream Crackers","Packet juice","Packet milk","Coke",
@@ -125,7 +123,10 @@ const todayName = weekdays[new Date().getDay()];
 let selectedDay = todayName;
 let selectedUnit = "pack";
 
-let stock = { days: {}, godown: [], pendingRequests: [], cutlery: [], cutleryHistory: [] };
+let stock = {
+  days: {}, godown: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
+  collectionLog: []
+};
 let shipment = [];
 let shipmentMeta = { supplier: "", date: "", notes: "" };
 let shipmentHistory = [];
@@ -149,7 +150,8 @@ function byName(a, b) {
 function sanitizeStock(parsed) {
   const fresh = {
     days: {}, godown: [], shipment: [], shipmentMeta: {},
-    shipmentHistory: [], pendingRequests: [], cutlery: [], cutleryHistory: []
+    shipmentHistory: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
+    collectionLog: []
   };
   weekdays.forEach(d => (fresh.days[d] = makeEmptyDay()));
 
@@ -164,7 +166,9 @@ function sanitizeStock(parsed) {
                 id: typeof it.id === "string" ? it.id : uid(),
                 name: it.name,
                 qty: Math.max(0, Math.floor(Number(it.qty) || 0)),
-                collected: !!it.collected
+                unit: UNITS.includes(it.unit) ? it.unit : "",
+                collected: !!it.collected,
+                collectedAt: typeof it.collectedAt === "string" ? it.collectedAt : ""
               })) : [],
           hidden: Array.isArray(d.hidden) ? d.hidden.filter(x => typeof x === "string") : []
         };
@@ -275,6 +279,20 @@ function sanitizeStock(parsed) {
           at: typeof r.at === "string" ? r.at : new Date().toISOString()
         })) : [];
 
+  fresh.collectionLog = Array.isArray(parsed?.collectionLog)
+    ? parsed.collectionLog
+        .filter(e => e && typeof e.itemName === "string")
+        .map(e => ({
+          itemName: e.itemName.slice(0, 60),
+          day: typeof e.day === "string" ? e.day : "",
+          qty: Math.max(0, Math.floor(Number(e.qty) || 0)),
+          unit: UNITS.includes(e.unit) ? e.unit : "piece",
+          baseQty: Math.max(0, Math.floor(Number(e.baseQty) || 0)),
+          baseUnit: UNITS.includes(e.baseUnit) ? e.baseUnit : "",
+          at: typeof e.at === "string" ? e.at : new Date().toISOString()
+        }))
+    : [];
+
   return fresh;
 }
 
@@ -288,7 +306,7 @@ async function loadStockFromFirebase() {
     else { stock = sanitizeStock(null); await saveNow(); }
   } catch (e) {
     console.error("Firestore load failed:", e);
-    toast("Failed to load data from Firebase");
+    window.toast("Failed to load data from Firebase");
     stock = sanitizeStock(null);
   }
   shipment = stock.shipment || [];
@@ -299,8 +317,31 @@ async function loadStockFromFirebase() {
 let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
 
+function rebuildCollectionLog() {
+  const log = [];
+  weekdays.forEach(day => {
+    (stock.days[day]?.items || []).forEach(it => {
+      if (!it.collected || !it.collectedAt) return;
+      const g = findGodown(it.name);
+      const unit = it.unit || g?.unit || "piece";
+      const baseQty = g ? toBaseQty(it.qty, unit, g) : it.qty;
+      log.push({
+        itemName: it.name,
+        day,
+        qty: it.qty,
+        unit,
+        baseQty,
+        baseUnit: g?.unit || unit,
+        at: it.collectedAt
+      });
+    });
+  });
+  stock.collectionLog = log;
+}
+
 async function saveNow() {
   try {
+    rebuildCollectionLog();
     stock.shipment = shipment;
     stock.shipmentMeta = shipmentMeta;
     stock.shipmentHistory = shipmentHistory;
@@ -308,7 +349,7 @@ async function saveNow() {
     await setDoc(DOC_REF, plain);
   } catch (e) {
     console.error("Firestore save failed:", e);
-    toast("Could not save data to Firebase");
+    window.toast("Could not save data to Firebase");
   }
 }
 
@@ -335,14 +376,15 @@ function syncCatalogFromGodown() {
 }
 
 let toastTimer = null;
-function toast(msg) {
+window.toast = function (msg) {
   const el = document.getElementById("toast");
-  if (!el) return;
+  if (!el) { console.log("[toast]", msg); return; }
   el.textContent = msg;
   el.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
-}
+};
+function toast(msg) { window.toast(msg); }
 
 function itemHasPack(item) { return !!(item && item.packUnit && item.packSize >= 2); }
 
@@ -375,7 +417,7 @@ function deductGodown(name, amount) {
   g.base -= deducted;
   g.used += deducted;
   const shortfall = want - deducted;
-  if (shortfall > 0) toast(`Only ${deducted} ${g.unit}(s) available in godown`);
+  if (shortfall > 0) window.toast(`Only ${deducted} ${g.unit}(s) available in godown`);
   return { deducted, shortfall, unit: g.unit };
 }
 
@@ -408,16 +450,17 @@ window.closeDrawer = function () {
   document.getElementById("drawerBackdrop").classList.add("hidden");
 };
 window.drawerGo = function (page) {
-  if (currentRole === "staff" && (page === "shipment" || page === "alert")) {
-    toast("🚫 Admin only"); closeDrawer(); return;
+  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports")) {
+    window.toast("🚫 Admin only"); window.closeDrawer(); return;
   }
-  showPage(page, document.querySelector(`.tabs button[data-tab="${page}"]`));
-  closeDrawer();
+  window.showPage(page, document.querySelector(`.tabs button[data-tab="${page}"]`));
+  window.closeDrawer();
 };
 window.showPage = function (page, button) {
-  if (currentRole === "staff" && (page === "shipment" || page === "alert")) {
-    toast("🚫 Admin only"); return;
+  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports")) {
+    window.toast("🚫 Admin only"); return;
   }
+  document.body.setAttribute("data-page", page);
   document.querySelectorAll('[role="tabpanel"]').forEach(sec => {
     sec.classList.toggle("hidden", sec.id !== page);
   });
@@ -426,26 +469,6 @@ window.showPage = function (page, button) {
   document.querySelectorAll(".drawer-item").forEach(b => b.classList.remove("active"));
   const d = document.querySelector(`.drawer-item[data-nav="${page}"]`);
   if (d) d.classList.add("active");
-};
-
-/* ============================================================
-   BULK ADD
-   ============================================================ */
-window.bulkAddItemsToAllDays = function () {
-  if (!requireAdmin("Seed godown")) return;
-  const existing = new Set(stock.godown.map(g => nameKey(g.name)));
-  const toAdd = defaultItems.filter(n => !existing.has(nameKey(n)));
-  if (toAdd.length === 0) { toast("All default items already exist in godown"); return; }
-  if (!confirm(`Add ${toAdd.length} default item(s) to godown with 0 stock?\n\n(Items already present are skipped.)`)) return;
-  toAdd.forEach(name => {
-    stock.godown.push({ name, unit: "piece", packUnit: "", packSize: 0, base: 0, used: 0, alertOn: false, alertUnit: "", alertQty: 0 });
-    weekdays.forEach(d => {
-      const day = stock.days[d];
-      if (day?.hidden) day.hidden = day.hidden.filter(n => nameKey(n) !== nameKey(name));
-    });
-  });
-  save(); renderCatalog(); renderGodown(); renderAlerts(); renderDays();
-  toast(`✅ Added ${toAdd.length} default item(s) to godown`);
 };
 
 /* ============================================================
@@ -481,7 +504,13 @@ function syncCatalogUI() {
   const prev = new Map(catalogUI.map(c => [nameKey(c.name), c]));
   catalogUI = dayCatalog().map(name => {
     const found = prev.get(nameKey(name));
-    return { name, checked: found ? found.checked : false, qty: found ? found.qty : "" };
+    const g = findGodown(name);
+    return {
+      name,
+      checked: found ? found.checked : false,
+      qty: found ? found.qty : "",
+      unit: found?.unit || (g ? g.unit : "piece")
+    };
   });
 }
 
@@ -546,11 +575,19 @@ function renderCatalog() {
 
   wrap.innerHTML = visibleIdx.map(({ name, i }) => {
     const onDay = alreadyOnDay.has(nameKey(name));
-    return `<div class="item" data-idx="${i}">
+    const g = findGodown(name);
+    const unitChoices = g ? [g.unit, ...(g.packUnit ? [g.packUnit] : [])] : ["piece"];
+    const currentUnit = catalogUI[i]?.unit || (g ? g.unit : "piece");
+    const unitOptions = unitChoices.map(u =>
+      `<option value="${escapeAttr(u)}" ${currentUnit === u ? "selected" : ""}>${escapeHTML(u)}</option>`
+    ).join("");
+
+    return `<div class="item with-unit" data-idx="${i}">
       <input type="checkbox" ${catalogUI[i]?.checked ? "checked" : ""} data-check="${i}">
       <span class="name">${escapeHTML(name)}${onDay ? `<span class="badge">on ${selectedDay.slice(0,3)}</span>` : ""}</span>
       <input type="number" min="0" step="1" inputmode="numeric" placeholder="QTY"
              value="${escapeAttr(catalogUI[i]?.qty ?? "")}" data-qty="${i}">
+      <select class="unit-select" data-unit="${i}">${unitOptions}</select>
       ${isStaff ? `<span style="width:34px;"></span>` : `<button class="btn-del" title="Hide ${escapeAttr(name)} from ${escapeAttr(selectedDay)}" data-del="${i}">✕</button>`}
     </div>`;
   }).join("");
@@ -560,6 +597,9 @@ function renderCatalog() {
   });
   wrap.querySelectorAll("[data-qty]").forEach(inp => {
     inp.addEventListener("input", () => onQtyInput(Number(inp.dataset.qty), inp.value));
+  });
+  wrap.querySelectorAll("[data-unit]").forEach(sel => {
+    sel.addEventListener("change", () => onUnitChange(Number(sel.dataset.unit), sel.value));
   });
   wrap.querySelectorAll("[data-del]").forEach(b => {
     b.addEventListener("click", () => deleteCatalogItem(Number(b.dataset.del)));
@@ -589,6 +629,9 @@ window.onQtyInput = function (i, value) {
   if (catalogUI[i]) catalogUI[i].qty = value;
   updateAddSelectedBtn();
 };
+window.onUnitChange = function (i, unit) {
+  if (catalogUI[i]) catalogUI[i].unit = unit;
+};
 function updateAddSelectedBtn() {
   const btn = document.getElementById("addSelectedBtn");
   if (!btn) return;
@@ -596,7 +639,27 @@ function updateAddSelectedBtn() {
 }
 
 /* ============================================================
-   ACTIONS: CATALOG / GODOWN
+   BULK ADD
+   ============================================================ */
+window.bulkAddItemsToAllDays = function () {
+  if (!requireAdmin("Seed godown")) return;
+  const existing = new Set(stock.godown.map(g => nameKey(g.name)));
+  const toAdd = defaultItems.filter(n => !existing.has(nameKey(n)));
+  if (toAdd.length === 0) { window.toast("All default items already exist in godown"); return; }
+  if (!confirm(`Add ${toAdd.length} default item(s) to godown with 0 stock?\n\n(Items already present are skipped.)`)) return;
+  toAdd.forEach(name => {
+    stock.godown.push({ name, unit: "piece", packUnit: "", packSize: 0, base: 0, used: 0, alertOn: false, alertUnit: "", alertQty: 0 });
+    weekdays.forEach(d => {
+      const day = stock.days[d];
+      if (day?.hidden) day.hidden = day.hidden.filter(n => nameKey(n) !== nameKey(name));
+    });
+  });
+  save(); renderCatalog(); renderGodown(); renderAlerts(); renderDays();
+  window.toast(`✅ Added ${toAdd.length} default item(s) to godown`);
+};
+
+/* ============================================================
+   ACTIONS: CATALOG
    ============================================================ */
 window.deleteCatalogItem = function (i) {
   if (!requireAdmin("Hide item")) return;
@@ -606,10 +669,16 @@ window.deleteCatalogItem = function (i) {
   if (!Array.isArray(day.hidden)) day.hidden = [];
   if (!day.hidden.some(n => nameKey(n) === nameKey(name))) day.hidden.push(name);
   const toRemove = day.items.filter(it => nameKey(it.name) === nameKey(name));
-  toRemove.forEach(it => { if (it.collected) refundGodown(it.name, it.qty); });
+  toRemove.forEach(it => {
+    if (it.collected) {
+      const g = findGodown(it.name);
+      const baseQty = g ? toBaseQty(it.qty, it.unit || g.unit, g) : it.qty;
+      refundGodown(it.name, baseQty);
+    }
+  });
   day.items = day.items.filter(it => nameKey(it.name) !== nameKey(name));
   save(); renderCatalog(); renderUpdate(); renderDays(); renderGodown();
-  toast(`"${name}" hidden for ${selectedDay}${toRemove.length ? ` · ${toRemove.length} update item removed` : ""}`);
+  window.toast(`"${name}" hidden for ${selectedDay}${toRemove.length ? ` · ${toRemove.length} update item removed` : ""}`);
 };
 
 window.addSelected = function () {
@@ -620,26 +689,35 @@ window.addSelected = function () {
     const raw = String(ui.qty).trim();
     const qtyNum = Number(raw);
     if (raw === "" || !Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum)) { invalid++; return; }
+    const g = findGodown(name);
+    const chosenUnit = ui.unit || (g ? g.unit : "piece");
     const key = nameKey(name);
     const existing = dayItems().find(item => nameKey(item.name) === key);
     if (existing) {
       if (existing.collected) {
-        refundGodown(existing.name, existing.qty);
+        const exUnit = existing.unit || (g?.unit || "piece");
+        const exBase = g ? toBaseQty(existing.qty, exUnit, g) : existing.qty;
+        refundGodown(existing.name, exBase);
         existing.collected = false;
+        existing.collectedAt = "";
         existing.qty = qtyNum;
+        existing.unit = chosenUnit;
         replaced++;
-      } else { existing.qty += qtyNum; merged++; }
+      } else {
+        existing.qty += qtyNum;
+        existing.unit = chosenUnit;
+        merged++;
+      }
     } else {
-      const g = findGodown(name);
-      if (g && qtyNum > g.base) overstocked++;
-      dayItems().push({ id: uid(), name, qty: qtyNum, collected: false });
+      if (g && toBaseQty(qtyNum, chosenUnit, g) > g.base) overstocked++;
+      dayItems().push({ id: uid(), name, qty: qtyNum, unit: chosenUnit, collected: false, collectedAt: "" });
       added++;
     }
     ui.checked = false; ui.qty = "";
   });
   save();
   if (added === 0 && merged === 0 && replaced === 0) {
-    toast(invalid > 0 ? "Enter a valid positive quantity" : "Select items first");
+    window.toast(invalid > 0 ? "Enter a valid positive quantity" : "Select items first");
     renderCatalog(); return;
   }
   renderDays(); renderCatalog(); renderUpdate(); renderGodown();
@@ -647,16 +725,16 @@ window.addSelected = function () {
   if (added) parts.push(`${added} added`);
   if (merged) parts.push(`${merged} merged`);
   if (replaced) parts.push(`${replaced} re-added (replaced)`);
-  toast(overstocked > 0 ? `${parts.join(", ")} · ${overstocked} exceed godown stock` : parts.join(", ") + ` → ${selectedDay}`);
-  showPage("update", document.querySelector('.tabs button[data-tab="update"]'));
+  window.toast(overstocked > 0 ? `${parts.join(", ")} · ${overstocked} exceed godown stock` : parts.join(", ") + ` → ${selectedDay}`);
+  window.showPage("update", document.querySelector('.tabs button[data-tab="update"]'));
 };
 
 window.addGodownItemFromData = function () {
   if (!requireAdmin("Add item")) return;
   const input = document.getElementById("newName");
   const name = input.value.trim();
-  if (!name) { toast("Enter an item name"); return; }
-  if (findGodown(name)) { toast(`"${name}" already exists in godown`); return; }
+  if (!name) { window.toast("Enter an item name"); return; }
+  if (findGodown(name)) { window.toast(`"${name}" already exists in godown`); return; }
   stock.godown.push({ name, unit: "piece", packUnit: "", packSize: 0, base: 0, used: 0, alertOn: false, alertUnit: "", alertQty: 0 });
   weekdays.forEach(d => {
     const day = stock.days[d];
@@ -664,18 +742,18 @@ window.addGodownItemFromData = function () {
   });
   save(); renderCatalog(); renderGodown(); renderAlerts(); renderDays();
   input.value = "";
-  toast(`"${name}" added to godown (0 stock) — restock on Godown tab`);
+  window.toast(`"${name}" added to godown (0 stock) — restock on Godown tab`);
 };
 
 window.requestNewItem = function () {
   const name = prompt("Item name to request:")?.trim();
   if (!name) return;
-  if (findGodown(name)) { toast(`"${name}" is already in godown`); return; }
+  if (findGodown(name)) { window.toast(`"${name}" is already in godown`); return; }
   if (stock.pendingRequests.some(r => nameKey(r.name) === nameKey(name))) {
-    toast(`"${name}" is already pending`); return;
+    window.toast(`"${name}" is already pending`); return;
   }
   stock.pendingRequests.push({ id: uid(), name, requestedBy: currentRole === "staff" ? "staff" : "admin", at: new Date().toISOString() });
-  save(); renderCatalog(); toast(`📩 Requested "${name}"`);
+  save(); renderCatalog(); window.toast(`📩 Requested "${name}"`);
 };
 
 window.approveRequest = function (id) {
@@ -691,7 +769,7 @@ window.approveRequest = function (id) {
   }
   stock.pendingRequests = stock.pendingRequests.filter(x => x.id !== id);
   save(); renderCatalog(); renderGodown(); renderAlerts(); renderDays();
-  toast(`✅ Approved "${r.name}" — added to godown with 0 stock`);
+  window.toast(`✅ Approved "${r.name}" — added to godown with 0 stock`);
 };
 
 window.rejectRequest = function (id) {
@@ -699,7 +777,7 @@ window.rejectRequest = function (id) {
   const r = stock.pendingRequests.find(x => x.id === id);
   if (!r) return;
   stock.pendingRequests = stock.pendingRequests.filter(x => x.id !== id);
-  save(); renderCatalog(); toast(`Rejected "${r.name}"`);
+  save(); renderCatalog(); window.toast(`Rejected "${r.name}"`);
 };
 
 /* ============================================================
@@ -707,28 +785,65 @@ window.rejectRequest = function (id) {
    ============================================================ */
 window.toggleCollected = function (id, value) {
   const item = dayItems().find(x => x.id === id); if (!item) return;
-  if (value) { if (!item.collected) { deductGodown(item.name, item.qty); item.collected = true; } }
-  else { if (item.collected) { refundGodown(item.name, item.qty); item.collected = false; } }
+  const g = findGodown(item.name);
+  const unit = item.unit || g?.unit || "piece";
+  const baseQty = g ? toBaseQty(item.qty, unit, g) : item.qty;
+  if (value) {
+    if (!item.collected) {
+      deductGodown(item.name, baseQty);
+      item.collected = true;
+      item.collectedAt = new Date().toISOString();
+    }
+  } else {
+    if (item.collected) {
+      refundGodown(item.name, baseQty);
+      item.collected = false;
+      item.collectedAt = "";
+    }
+  }
   save(); renderUpdate(); renderGodown();
 };
 window.increaseQty = function (id) {
   const item = dayItems().find(x => x.id === id); if (!item) return;
-  if (item.collected) { refundGodown(item.name, item.qty); item.qty += 1; deductGodown(item.name, item.qty); }
-  else item.qty += 1;
+  const g = findGodown(item.name);
+  const unit = item.unit || g?.unit || "piece";
+  if (item.collected) {
+    const oldBase = g ? toBaseQty(item.qty, unit, g) : item.qty;
+    const newBase = g ? toBaseQty(item.qty + 1, unit, g) : item.qty + 1;
+    refundGodown(item.name, oldBase);
+    item.qty += 1;
+    deductGodown(item.name, newBase);
+  } else item.qty += 1;
   save(); renderUpdate(); renderGodown();
 };
 window.decreaseQty = function (id) {
   const item = dayItems().find(x => x.id === id); if (!item || item.qty <= 1) return;
-  if (item.collected) { refundGodown(item.name, item.qty); item.qty -= 1; deductGodown(item.name, item.qty); }
-  else item.qty -= 1;
+  const g = findGodown(item.name);
+  const unit = item.unit || g?.unit || "piece";
+  if (item.collected) {
+    const oldBase = g ? toBaseQty(item.qty, unit, g) : item.qty;
+    const newBase = g ? toBaseQty(item.qty - 1, unit, g) : item.qty - 1;
+    refundGodown(item.name, oldBase);
+    item.qty -= 1;
+    deductGodown(item.name, newBase);
+  } else item.qty -= 1;
   save(); renderUpdate(); renderGodown();
 };
 window.directQtyChange = function (id, val) {
   const item = dayItems().find(x => x.id === id); if (!item) return;
   const newQty = Number(val);
-  if (!Number.isFinite(newQty) || newQty < 1 || !Number.isInteger(newQty)) { toast("Must be a whole number of 1 or more"); renderUpdate(); return; }
-  if (item.collected) { refundGodown(item.name, item.qty); item.qty = newQty; deductGodown(item.name, item.qty); }
-  else item.qty = newQty;
+  if (!Number.isFinite(newQty) || newQty < 1 || !Number.isInteger(newQty)) {
+    window.toast("Must be a whole number of 1 or more"); renderUpdate(); return;
+  }
+  const g = findGodown(item.name);
+  const unit = item.unit || g?.unit || "piece";
+  if (item.collected) {
+    const oldBase = g ? toBaseQty(item.qty, unit, g) : item.qty;
+    const newBase = g ? toBaseQty(newQty, unit, g) : newQty;
+    refundGodown(item.name, oldBase);
+    item.qty = newQty;
+    deductGodown(item.name, newBase);
+  } else item.qty = newQty;
   save(); renderUpdate(); renderGodown();
 };
 window.clearCollected = function () {
@@ -737,31 +852,51 @@ window.clearCollected = function () {
   day.items = day.items.filter(x => !x.collected);
   const removed = before - day.items.length;
   save(); renderUpdate(); renderDays(); renderCatalog(); renderGodown();
-  toast(removed ? `Removed ${removed} collected item${removed > 1 ? "s" : ""}` : "Nothing collected to remove");
+  window.toast(removed ? `Removed ${removed} collected item${removed > 1 ? "s" : ""}` : "Nothing collected to remove");
 };
 window.resetDay = function () {
   if (!requireAdmin("Reset day")) return;
   if (!confirm(`Reset all items for ${selectedDay}? This cannot be undone.`)) return;
-  stock.days[selectedDay].items.forEach(item => { if (item.collected) refundGodown(item.name, item.qty); });
+  stock.days[selectedDay].items.forEach(item => {
+    if (item.collected) {
+      const g = findGodown(item.name);
+      const baseQty = g ? toBaseQty(item.qty, item.unit || g.unit, g) : item.qty;
+      refundGodown(item.name, baseQty);
+    }
+  });
   stock.days[selectedDay].items = [];
   save(); renderUpdate(); renderDays(); renderCatalog(); renderGodown();
-  toast(`${selectedDay} update reset`);
+  window.toast(`${selectedDay} update reset`);
 };
 window.selectAllRemaining = function () {
   let n = 0, short = 0;
   dayItems().forEach(item => {
     if (!item.collected) {
-      const res = deductGodown(item.name, item.qty);
+      const g = findGodown(item.name);
+      const unit = item.unit || g?.unit || "piece";
+      const baseQty = g ? toBaseQty(item.qty, unit, g) : item.qty;
+      const res = deductGodown(item.name, baseQty);
       if (res.shortfall > 0) short++;
-      item.collected = true; n++;
+      item.collected = true;
+      item.collectedAt = new Date().toISOString();
+      n++;
     }
   });
   save(); renderUpdate(); renderGodown();
-  if (n) toast(short > 0 ? `Marked ${n} collected (${short} short on stock)` : `Marked ${n} as collected`);
+  if (n) window.toast(short > 0 ? `Marked ${n} collected (${short} short on stock)` : `Marked ${n} as collected`);
 };
 window.unselectAll = function () {
-  dayItems().forEach(item => { if (item.collected) { refundGodown(item.name, item.qty); item.collected = false; } });
-  save(); renderUpdate(); renderGodown(); toast("Unmarked all");
+  dayItems().forEach(item => {
+    if (item.collected) {
+      const g = findGodown(item.name);
+      const unit = item.unit || g?.unit || "piece";
+      const baseQty = g ? toBaseQty(item.qty, unit, g) : item.qty;
+      refundGodown(item.name, baseQty);
+      item.collected = false;
+      item.collectedAt = "";
+    }
+  });
+  save(); renderUpdate(); renderGodown(); window.toast("Unmarked all");
 };
 
 /* ============================================================
@@ -791,7 +926,7 @@ function renderUpdate() {
     const unitLabel = g ? g.unit : "";
     return `<div class="item" style="grid-template-columns:28px 1fr auto;">
       <input type="checkbox" ${item.collected ? "checked" : ""} data-toggle="${escapeAttr(item.id)}">
-      <span class="name ${item.collected ? "done" : ""}">${escapeHTML(item.name)} <small style="color:var(--text-muted)">${escapeHTML(unitLabel)}</small></span>
+      <span class="name ${item.collected ? "done" : ""}">${escapeHTML(item.name)} <small style="color:var(--text-muted)">${escapeHTML(item.unit || unitLabel)}</small></span>
       <div class="qty-controls">
         <button data-qact="dec" data-id="${escapeAttr(item.id)}" aria-label="Decrease">-</button>
         <input type="number" min="1" step="1" inputmode="numeric" value="${item.qty}" data-qdir="${escapeAttr(item.id)}">
@@ -922,10 +1057,10 @@ window.addGodownItem = function () {
   const qtyEl = document.getElementById("godownQty");
   const name = nameEl.value.trim();
   const qty = Number(qtyEl.value);
-  if (!name) { toast("Enter an item name"); return; }
-  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) { toast("Enter a valid positive quantity"); return; }
-  if (!UNITS.includes(selectedUnit)) { toast("Pick a base unit"); return; }
-  if (findGodown(name)) { toast(`"${name}" already in godown — use Restock`); return; }
+  if (!name) { window.toast("Enter an item name"); return; }
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) { window.toast("Enter a valid positive quantity"); return; }
+  if (!UNITS.includes(selectedUnit)) { window.toast("Pick a base unit"); return; }
+  if (findGodown(name)) { window.toast(`"${name}" already in godown — use Restock`); return; }
   const pu = document.getElementById("godownPackUnit");
   const ps = document.getElementById("godownPackSize");
   const packUnit = pu ? pu.value : "";
@@ -942,7 +1077,7 @@ window.addGodownItem = function () {
   if (pu) pu.value = "";
   if (ps) { ps.value = ""; ps.disabled = true; }
   renderGodown(); renderCatalog(); renderAlerts();
-  toast(`Added "${name}"`);
+  window.toast(`Added "${name}"`);
 };
 
 window.restockGodown = function (i) {
@@ -950,12 +1085,12 @@ window.restockGodown = function (i) {
   const input = document.getElementById(`restock${i}`);
   const unitSel = document.getElementById(`restockUnit${i}`);
   const raw = Number(input.value);
-  if (!Number.isFinite(raw) || raw <= 0 || !Number.isInteger(raw)) { toast("Enter a valid restock quantity"); return; }
+  if (!Number.isFinite(raw) || raw <= 0 || !Number.isInteger(raw)) { window.toast("Enter a valid restock quantity"); return; }
   const unit = unitSel ? unitSel.value : g.unit;
   const addBase = toBaseQty(raw, unit, g);
   g.base += addBase;
   save(); renderGodown();
-  toast(`Restocked ${formatQty(addBase, g)} of "${g.name}"`);
+  window.toast(`Restocked ${formatQty(addBase, g)} of "${g.name}"`);
 };
 
 window.editGodownPack = function (i) {
@@ -965,14 +1100,14 @@ window.editGodownPack = function (i) {
   const pu = prompt(`Pack unit for "${g.name}" (base unit: ${g.unit}).\nLeave blank for none.\nAvailable: ${unitList}`, g.packUnit || "");
   if (pu === null) return;
   const packUnit = pu.trim().toLowerCase();
-  if (packUnit === "") { g.packUnit = ""; g.packSize = 0; save(); renderGodown(); toast(`Pack cleared for "${g.name}"`); return; }
-  if (!UNITS.includes(packUnit) || packUnit === g.unit) { toast(`Invalid pack unit — must be one of: ${unitList}`); return; }
+  if (packUnit === "") { g.packUnit = ""; g.packSize = 0; save(); renderGodown(); window.toast(`Pack cleared for "${g.name}"`); return; }
+  if (!UNITS.includes(packUnit) || packUnit === g.unit) { window.toast(`Invalid pack unit — must be one of: ${unitList}`); return; }
   const ps = prompt(`How many ${g.unit} in 1 ${packUnit}?`, g.packSize || "12");
   if (ps === null) return;
   const n = Number(ps);
-  if (!Number.isFinite(n) || n < 2 || !Number.isInteger(n)) { toast("Pack size must be a whole number ≥ 2"); return; }
+  if (!Number.isFinite(n) || n < 2 || !Number.isInteger(n)) { window.toast("Pack size must be a whole number ≥ 2"); return; }
   g.packUnit = packUnit; g.packSize = Math.floor(n);
-  save(); renderGodown(); toast(`"${g.name}" now packs ${g.packSize} ${g.unit} per ${g.packUnit}`);
+  save(); renderGodown(); window.toast(`"${g.name}" now packs ${g.packSize} ${g.unit} per ${g.packUnit}`);
 };
 
 window.deleteGodownItem = function (i) {
@@ -988,7 +1123,7 @@ window.deleteGodownItem = function (i) {
   });
   shipment = shipment.filter(s => nameKey(s.name) !== key);
   save(); renderGodown(); renderCatalog(); renderAlerts(); renderShipment(); renderDays(); renderUpdate();
-  toast(`Deleted "${g.name}"`);
+  window.toast(`Deleted "${g.name}"`);
 };
 
 /* ============================================================
@@ -1049,17 +1184,17 @@ window.saveAlert = function (i) {
   const qtyEl = document.getElementById(`alertQty${i}`);
   const unit = unitSel ? unitSel.value : g.unit;
   const qty = Number(qtyEl.value);
-  if (!UNITS.includes(unit)) { toast("Pick a valid unit"); return; }
-  if (!Number.isFinite(qty) || qty < 0 || !Number.isInteger(qty)) { toast("Enter an alert amount ≥ 0"); return; }
+  if (!UNITS.includes(unit)) { window.toast("Pick a valid unit"); return; }
+  if (!Number.isFinite(qty) || qty < 0 || !Number.isInteger(qty)) { window.toast("Enter an alert amount ≥ 0"); return; }
   g.alertUnit = unit; g.alertQty = Math.floor(qty); g.alertOn = true;
   save(); renderAlerts(); renderGodown();
-  toast(`Alert set for "${g.name}" at ${formatQty(toBaseQty(g.alertQty, unit, g), g)}`);
+  window.toast(`Alert set for "${g.name}" at ${formatQty(toBaseQty(g.alertQty, unit, g), g)}`);
 };
 window.clearAlert = function (i) {
   if (!requireAdmin("Alert settings")) return;
   const g = stock.godown[i]; if (!g) return;
   g.alertUnit = ""; g.alertQty = 0; g.alertOn = false;
-  save(); renderAlerts(); renderGodown(); toast(`Alert cleared for "${g.name}"`);
+  save(); renderAlerts(); renderGodown(); window.toast(`Alert cleared for "${g.name}"`);
 };
 
 /* ============================================================
@@ -1077,14 +1212,16 @@ function renderShipment() {
   if (!wrap) return;
 
   shipment.sort(byName);
-  badge.textContent = `${shipment.length} item${shipment.length === 1 ? "" : "s"}`;
+  if (badge) badge.textContent = `${shipment.length} item${shipment.length === 1 ? "" : "s"}`;
   if (supplierEl && document.activeElement !== supplierEl) supplierEl.value = shipmentMeta.supplier || "";
   if (dateEl && document.activeElement !== dateEl) dateEl.value = shipmentMeta.date || "";
   if (notesEl && document.activeElement !== notesEl) notesEl.value = shipmentMeta.notes || "";
 
   if (shipment.length === 0) {
     wrap.innerHTML = `<div class="empty">No items in shipment yet.</div>`;
-    actions.style.display = "none"; actions2.style.display = "none"; return;
+    if (actions) actions.style.display = "none";
+    if (actions2) actions2.style.display = "none";
+    return;
   }
 
   wrap.innerHTML = shipment.map((s, i) => {
@@ -1106,7 +1243,8 @@ function renderShipment() {
   wrap.querySelectorAll("[data-shipunit]").forEach(sel => sel.addEventListener("change", () => updateShipmentUnit(Number(sel.dataset.shipunit), sel.value)));
   wrap.querySelectorAll("[data-shipdel]").forEach(b => b.addEventListener("click", () => removeShipmentItem(Number(b.dataset.shipdel))));
 
-  actions.style.display = "flex"; actions2.style.display = "flex";
+  if (actions) actions.style.display = "flex";
+  if (actions2) actions2.style.display = "flex";
 }
 
 window.updateShipmentUnit = function (i, unit) {
@@ -1126,15 +1264,15 @@ window.toggleShipment = function (name) {
   if (!requireAdmin("Shipment")) return;
   const key = nameKey(name);
   const idx = shipment.findIndex(s => nameKey(s.name) === key);
-  if (idx >= 0) { shipment.splice(idx, 1); toast(`Removed "${name}" from shipment`); }
-  else { const g = findGodown(name); shipment.push({ name, qty: 1, unit: g ? g.unit : "piece" }); toast(`Added "${name}" to shipment`); }
+  if (idx >= 0) { shipment.splice(idx, 1); window.toast(`Removed "${name}" from shipment`); }
+  else { const g = findGodown(name); shipment.push({ name, qty: 1, unit: g ? g.unit : "piece" }); window.toast(`Added "${name}" to shipment`); }
   save(); renderGodown(); renderShipment();
 };
 window.updateShipmentQty = function (i, value) {
   if (!requireAdmin("Shipment")) return;
   const s = shipment[i]; if (!s) return;
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) { toast("Invalid quantity"); renderShipment(); return; }
+  if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) { window.toast("Invalid quantity"); renderShipment(); return; }
   s.qty = n; save();
 };
 window.removeShipmentItem = function (i) {
@@ -1142,14 +1280,14 @@ window.removeShipmentItem = function (i) {
   if (!shipment[i]) return;
   const name = shipment[i].name;
   shipment.splice(i, 1);
-  save(); renderGodown(); renderShipment(); toast(`Removed "${name}" from shipment`);
+  save(); renderGodown(); renderShipment(); window.toast(`Removed "${name}" from shipment`);
 };
 window.clearShipment = function () {
   if (!requireAdmin("Shipment")) return;
   if (shipment.length === 0) return;
   if (!confirm("Clear the entire shipment order?")) return;
   shipment = []; shipmentMeta = { supplier: "", date: "", notes: "" };
-  save(); renderGodown(); renderShipment(); toast("Shipment cleared");
+  save(); renderGodown(); renderShipment(); window.toast("Shipment cleared");
 };
 
 /* ============================================================
@@ -1217,27 +1355,27 @@ async function downloadOrSharePDF(pdf, filename, title, text) {
   const file = new File([blob], filename, { type: "application/pdf" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     await navigator.share({ files: [file], title, text });
-    toast("Shared");
-  } else { pdf.save(filename); toast("Downloaded (sharing not supported)"); }
+    window.toast("Shared");
+  } else { pdf.save(filename); window.toast("Downloaded (sharing not supported)"); }
 }
 
 window.downloadShipmentPDF = function () {
   if (!requireAdmin("Shipment")) return;
-  if (shipment.length === 0) { toast("Shipment is empty"); return; }
-  try { buildShipmentPDF(shipment, shipmentMeta).save(shipmentFileName("shipment")); toast("PDF downloaded"); }
-  catch (e) { console.error(e); toast("Failed to generate PDF"); }
+  if (shipment.length === 0) { window.toast("Shipment is empty"); return; }
+  try { buildShipmentPDF(shipment, shipmentMeta).save(shipmentFileName("shipment")); window.toast("PDF downloaded"); }
+  catch (e) { console.error(e); window.toast("Failed to generate PDF"); }
 };
 window.shareShipmentPDF = async function () {
   if (!requireAdmin("Shipment")) return;
-  if (shipment.length === 0) { toast("Shipment is empty"); return; }
+  if (shipment.length === 0) { window.toast("Shipment is empty"); return; }
   try {
     const pdf = buildShipmentPDF(shipment, shipmentMeta);
     await downloadOrSharePDF(pdf, shipmentFileName("shipment"), "Shipment Order", "Please review the attached shipment order.");
-  } catch (e) { if (e.name !== "AbortError") { console.error(e); toast("Share failed"); } }
+  } catch (e) { if (e.name !== "AbortError") { console.error(e); window.toast("Share failed"); } }
 };
 window.markShipped = async function () {
   if (!requireAdmin("Shipment")) return;
-  if (shipment.length === 0) { toast("Shipment is empty"); return; }
+  if (shipment.length === 0) { window.toast("Shipment is empty"); return; }
   if (!confirm("Mark this shipment as shipped? Stock will be deducted from the godown and the order moved to history.")) return;
   const shortfall = [];
   shipment.forEach(s => {
@@ -1255,7 +1393,7 @@ window.markShipped = async function () {
   shipmentHistory.unshift(entry);
   shipment = []; shipmentMeta = { supplier: "", date: "", notes: "" };
   save(); renderGodown(); renderShipment(); renderHistory(); renderAlerts();
-  toast(shortfall.length > 0 ? `Shipped with ${shortfall.length} item(s) short on stock` : "Marked as shipped");
+  window.toast(shortfall.length > 0 ? `Shipped with ${shortfall.length} item(s) short on stock` : "Marked as shipped");
 };
 
 /* ============================================================
@@ -1267,7 +1405,7 @@ function renderHistory() {
   const badge = document.getElementById("historyCountBadge");
   const bulk = document.getElementById("historyBulkActions");
   if (!wrap) return;
-  badge.textContent = String(shipmentHistory.length);
+  if (badge) badge.textContent = String(shipmentHistory.length);
   if (bulk) bulk.style.display = shipmentHistory.length > 0 ? "flex" : "none";
   if (shipmentHistory.length === 0) { wrap.innerHTML = `<div class="empty">No past shipments yet.</div>`; return; }
 
@@ -1321,8 +1459,8 @@ window.downloadHistoryPDF = function () {
   if (!requireAdmin("Shipment history")) return;
   const h = shipmentHistory.find(x => x.id === activeHistoryId);
   if (!h) return;
-  try { buildShipmentPDF(h.items, { supplier: h.supplier, date: h.date, notes: h.notes }, { history: true, shippedAt: h.shippedAt }).save(shipmentFileName("shipment-record")); toast("PDF downloaded"); }
-  catch (e) { console.error(e); toast("Failed to generate PDF"); }
+  try { buildShipmentPDF(h.items, { supplier: h.supplier, date: h.date, notes: h.notes }, { history: true, shippedAt: h.shippedAt }).save(shipmentFileName("shipment-record")); window.toast("PDF downloaded"); }
+  catch (e) { console.error(e); window.toast("Failed to generate PDF"); }
 };
 window.shareHistoryPDF = async function () {
   if (!requireAdmin("Shipment history")) return;
@@ -1331,7 +1469,7 @@ window.shareHistoryPDF = async function () {
   try {
     const pdf = buildShipmentPDF(h.items, { supplier: h.supplier, date: h.date, notes: h.notes }, { history: true, shippedAt: h.shippedAt });
     await downloadOrSharePDF(pdf, shipmentFileName("shipment-record"), "Shipment Record", "Shipment record attached.");
-  } catch (e) { if (e.name !== "AbortError") { console.error(e); toast("Share failed"); } }
+  } catch (e) { if (e.name !== "AbortError") { console.error(e); window.toast("Share failed"); } }
 };
 window.deleteHistoryEntry = function () {
   if (!requireAdmin("Shipment history")) return;
@@ -1339,7 +1477,7 @@ window.deleteHistoryEntry = function () {
   if (idx < 0) return;
   if (!confirm("Delete this shipment record? (Godown stock will NOT be restored.)")) return;
   shipmentHistory.splice(idx, 1);
-  save(); closeHistoryModal(); renderHistory(); toast("Record deleted");
+  save(); closeHistoryModal(); renderHistory(); window.toast("Record deleted");
 };
 window.undoShipment = function () {
   if (!requireAdmin("Shipment history")) return;
@@ -1353,14 +1491,14 @@ window.undoShipment = function () {
   });
   const idx = shipmentHistory.findIndex(x => x.id === activeHistoryId);
   if (idx >= 0) shipmentHistory.splice(idx, 1);
-  save(); closeHistoryModal(); renderGodown(); renderHistory(); renderAlerts(); toast("Shipment undone — stock restored");
+  save(); closeHistoryModal(); renderGodown(); renderHistory(); renderAlerts(); window.toast("Shipment undone — stock restored");
 };
 window.deleteAllHistory = function () {
   if (!requireAdmin("Shipment history")) return;
   if (shipmentHistory.length === 0) return;
   if (!confirm(`Delete ALL ${shipmentHistory.length} shipment record(s)?\n\nGodown stock will NOT be restored.\nUse "Undo shipment" on each record first if you want stock back.`)) return;
   shipmentHistory = [];
-  save(); renderHistory(); toast("All history deleted");
+  save(); renderHistory(); window.toast("All history deleted");
 };
 
 /* ============================================================
@@ -1499,7 +1637,7 @@ window.saveCutleryAudit = function (id) {
   const val = f => Math.max(0, Math.floor(Number(row.querySelector(`[data-f="${f}"]`).value) || 0));
   const counted = val("counted"), missing = val("missing"), broken = val("broken"), damaged = val("damaged"), rust = val("rust");
   const sum = counted + missing + broken + damaged + rust;
-  if (sum !== c.qty) { toast("Counts don't balance — fix before saving"); return; }
+  if (sum !== c.qty) { window.toast("Counts don't balance — fix before saving"); return; }
   logCutleryHistory({
     id: uid(), itemId: c.id, itemName: c.name, itemCultural: c.cultural,
     action: "audit", counted, missing, broken, damaged, rust,
@@ -1507,7 +1645,7 @@ window.saveCutleryAudit = function (id) {
     at: new Date().toISOString(), by: currentRole === "staff" ? "staff" : "admin"
   });
   save(); renderCutleryAudit(); renderCutleryHistory(); renderCutleryRegistered();
-  toast(`✅ Audit saved for "${c.cultural || c.name}"`);
+  window.toast(`✅ Audit saved for "${c.cultural || c.name}"`);
 };
 
 window.onCutlerySearch = function (v) { cutlerySearch = String(v || "").trim(); renderCutleryAudit(); };
@@ -1557,8 +1695,8 @@ window.previewCutleryImage = function (url) {
 window.onCutleryImagePicked = function (input) {
   const file = input.files && input.files[0];
   if (!file) return;
-  if (!file.type.startsWith("image/")) { toast("Pick an image file"); return; }
-  if (file.size > 5 * 1024 * 1024) { toast("Image must be under 5 MB"); return; }
+  if (!file.type.startsWith("image/")) { window.toast("Pick an image file"); return; }
+  if (file.size > 5 * 1024 * 1024) { window.toast("Image must be under 5 MB"); return; }
   const reader = new FileReader();
   reader.onload = e => {
     const wrap = document.getElementById("cutleryImagePreview");
@@ -1613,13 +1751,13 @@ window.saveCutlery = async function () {
     const c = findCutlery(cutleryEditingId); if (!c) return;
     c.name = name; c.cultural = name; c.brand = brand; c.qty = qty; c.image = image; c.updatedAt = now;
     logCutleryHistory({ id: uid(), itemId: c.id, itemName: c.name, itemCultural: c.cultural, action: "edit", counted: 0, missing: 0, broken: 0, damaged: 0, rust: 0, registeredAtTime: c.qty, unaccounted: 0, balanced: true, at: now, by: currentRole === "staff" ? "staff" : "admin" });
-    toast(`"${c.cultural || c.name}" updated`);
+    window.toast(`"${c.cultural || c.name}" updated`);
   } else {
     if (stock.cutlery.some(c => nameKey(c.cultural || c.name) === nameKey(name))) { errEl.textContent = `"${name}" already registered`; return; }
     const item = { id: uid(), name, cultural: name, brand, qty, image, createdAt: now, updatedAt: now };
     stock.cutlery.push(item);
     logCutleryHistory({ id: uid(), itemId: item.id, itemName: item.name, itemCultural: item.cultural, action: "register", counted: 0, missing: 0, broken: 0, damaged: 0, rust: 0, registeredAtTime: item.qty, unaccounted: 0, balanced: true, at: now, by: currentRole === "staff" ? "staff" : "admin" });
-    toast(`"${item.cultural || item.name}" registered`);
+    window.toast(`"${item.cultural || item.name}" registered`);
   }
   save(); closeCutleryModal();
   renderCutleryRegistered(); renderCutleryAudit(); renderCutleryHistory();
@@ -1632,7 +1770,7 @@ window.deleteCutlery = function (id) {
   logCutleryHistory({ id: uid(), itemId: c.id, itemName: c.name, itemCultural: c.cultural, action: "delete", counted: 0, missing: 0, broken: 0, damaged: 0, rust: 0, registeredAtTime: c.qty, unaccounted: 0, balanced: true, at: new Date().toISOString(), by: currentRole === "staff" ? "staff" : "admin" });
   stock.cutlery = stock.cutlery.filter(x => x.id !== id);
   save(); renderCutleryRegistered(); renderCutleryAudit(); renderCutleryHistory();
-  toast(`"${c.cultural || c.name}" deleted`);
+  window.toast(`"${c.cultural || c.name}" deleted`);
 };
 
 /* ============================================================
@@ -1641,7 +1779,7 @@ window.deleteCutlery = function (id) {
 window.openReleaseModal = function (id) {
   if (!requireAdmin("Release cutlery")) return;
   const c = findCutlery(id); if (!c) return;
-  if (c.qty <= 0) { toast("Nothing to release — registered qty is 0"); return; }
+  if (c.qty <= 0) { window.toast("Nothing to release — registered qty is 0"); return; }
   releaseEditingId = id;
   document.getElementById("releaseModalTitle").textContent = `Release "${c.cultural || c.name}"`;
   document.getElementById("releaseSummary").textContent = `Currently registered: ${c.qty}. Released items are removed from registered stock (not audit).`;
@@ -1678,7 +1816,7 @@ window.confirmRelease = function () {
   });
   save(); closeReleaseModal();
   renderCutleryRegistered(); renderCutleryAudit(); renderCutleryHistory();
-  toast(`Released ${amount} × "${c.cultural || c.name}"`);
+  window.toast(`Released ${amount} × "${c.cultural || c.name}"`);
 };
 
 /* ============================================================
@@ -1687,7 +1825,7 @@ window.confirmRelease = function () {
 function cutleryMonthKey(iso) { const d = new Date(iso); if (isNaN(d)) return ""; return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
 function cutleryMonthLabel(iso) { const d = new Date(iso); if (isNaN(d)) return ""; return d.toLocaleString(undefined, { month: "long", year: "numeric" }); }
 
-function renderCutleryHistory() {
+window.renderCutleryHistory = function () {
   const wrap = document.getElementById("cutleryHistoryList");
   const badge = document.getElementById("cutleryHistoryBadge");
   const filterEl = document.getElementById("cutleryHistoryFilter");
@@ -1773,13 +1911,10 @@ function renderCutleryHistory() {
       deleteCutleryHistoryEntry(btn.dataset.delhist);
     });
   });
-}
+};
 
-window.onCutleryMonthChange = function (value) { cutleryMonthFilter = String(value || ""); renderCutleryHistory(); };
+window.onCutleryMonthChange = function (value) { cutleryMonthFilter = String(value || ""); window.renderCutleryHistory(); };
 
-/* ============================================================
-   CUTLERY HISTORY — DELETE
-   ============================================================ */
 window.deleteCutleryHistoryEntry = function (id) {
   if (!requireAdmin("Delete history entry")) return;
   const entry = stock.cutleryHistory.find(h => h.id === id);
@@ -1789,9 +1924,9 @@ window.deleteCutleryHistoryEntry = function (id) {
   if (!confirm(`Delete this history entry?\n\n${label} · ${entry.action}\n${when}\n\nThis cannot be undone.`)) return;
   stock.cutleryHistory = stock.cutleryHistory.filter(h => h.id !== id);
   save();
-  renderCutleryHistory();
+  window.renderCutleryHistory();
   renderCutleryRegistered();
-  toast("History entry deleted");
+  window.toast("History entry deleted");
 };
 
 window.deleteFilteredCutleryHistory = function () {
@@ -1804,7 +1939,7 @@ window.deleteFilteredCutleryHistory = function () {
   if (filterId) visible = visible.filter(h => h.itemId === filterId);
   if (filterMonth) visible = visible.filter(h => cutleryMonthKey(h.at) === filterMonth);
 
-  if (visible.length === 0) { toast("Nothing to delete with the current filter"); return; }
+  if (visible.length === 0) { window.toast("Nothing to delete with the current filter"); return; }
   if (visible.length === stock.cutleryHistory.length) {
     if (!confirm(`Delete ALL ${visible.length} history entr${visible.length === 1 ? "y" : "ies"}?\n\nThis cannot be undone.`)) return;
   } else {
@@ -1821,12 +1956,154 @@ window.deleteFilteredCutleryHistory = function () {
   const toRemove = new Set(visible.map(h => h.id));
   stock.cutleryHistory = stock.cutleryHistory.filter(h => !toRemove.has(h.id));
   save();
-  renderCutleryHistory();
+  window.renderCutleryHistory();
   renderCutleryRegistered();
-  toast(`Deleted ${toRemove.size} history entr${toRemove.size === 1 ? "y" : "ies"}`);
+  window.toast(`Deleted ${toRemove.size} history entr${toRemove.size === 1 ? "y" : "ies"}`);
 };
 
-function renderCutlery() { renderCutleryRegistered(); renderCutleryAudit(); renderCutleryHistory(); }
+function renderCutlery() { renderCutleryRegistered(); renderCutleryAudit(); window.renderCutleryHistory(); }
+
+/* ============================================================
+   REPORTS
+   ============================================================ */
+let reportsPeriod = "this-month";
+let reportsMonthFilter = "";
+let reportsSearchFilter = "";
+
+function getWeekRange(offset) {
+  const now = new Date();
+  const dow = (now.getDay() + 6) % 7;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - dow + offset * 7);
+  monday.setHours(0, 0, 0, 0);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  sunday.setHours(23, 59, 59, 999);
+  return { start: monday, end: sunday };
+}
+
+function getMonthRange(offset) {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0, 23, 59, 59, 999);
+  return { start, end };
+}
+
+function getReportsRange() {
+  switch (reportsPeriod) {
+    case "this-week":  return getWeekRange(0);
+    case "last-week":  return getWeekRange(-1);
+    case "this-month": return getMonthRange(0);
+    case "last-month": return getMonthRange(-1);
+    case "custom-month": {
+      if (!reportsMonthFilter) return getMonthRange(0);
+      const [y, m] = reportsMonthFilter.split("-").map(Number);
+      return { start: new Date(y, m - 1, 1), end: new Date(y, m, 0, 23, 59, 59, 999) };
+    }
+    default: return getMonthRange(0);
+  }
+}
+
+function renderReports() {
+  if (currentRole !== "admin") return;
+  const wrap = document.getElementById("reportsList");
+  const badge = document.getElementById("reportsBadge");
+  const monthWrap = document.getElementById("reportsMonthWrap");
+  const monthSel = document.getElementById("reportsMonth");
+  if (!wrap) return;
+
+  if (monthWrap) monthWrap.style.display = reportsPeriod === "custom-month" ? "" : "none";
+
+  if (monthSel) {
+    const months = new Set();
+    (stock.collectionLog || []).forEach(e => {
+      const d = new Date(e.at);
+      if (!isNaN(d)) months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    });
+    const sorted = [...months].sort().reverse();
+    const current = reportsMonthFilter || (sorted[0] || "");
+    if (!reportsMonthFilter && sorted.length) reportsMonthFilter = current;
+    monthSel.innerHTML = sorted.length
+      ? sorted.map(k => {
+          const [y, m] = k.split("-").map(Number);
+          const label = new Date(y, m - 1, 1).toLocaleString(undefined, { month: "long", year: "numeric" });
+          return `<option value="${k}" ${current === k ? "selected" : ""}>${label}</option>`;
+        }).join("")
+      : `<option value="">(no data yet)</option>`;
+  }
+
+  const { start, end } = getReportsRange();
+  const filter = reportsSearchFilter.toLowerCase();
+
+  const inRange = (stock.collectionLog || []).filter(e => {
+    const d = new Date(e.at);
+    return !isNaN(d) && d >= start && d <= end;
+  });
+
+  const filtered = filter
+    ? inRange.filter(e => e.itemName.toLowerCase().includes(filter))
+    : inRange;
+
+  const agg = new Map();
+  filtered.forEach(e => {
+    const key = `${nameKey(e.itemName)}||${e.unit}`;
+    if (!agg.has(key)) agg.set(key, { itemName: e.itemName, unit: e.unit, qty: 0 });
+    agg.get(key).qty += e.qty;
+  });
+
+  const rows = [...agg.values()].sort((a, b) => byName(a.itemName, b.itemName));
+  if (badge) badge.textContent = String(rows.length);
+
+  if (rows.length === 0) {
+    const rangeLabel = `${start.toLocaleDateString()} – ${end.toLocaleDateString()}`;
+    wrap.innerHTML = `<div class="report-empty">No collected items in ${escapeHTML(rangeLabel)}${filter ? ` matching "${escapeHTML(reportsSearchFilter)}"` : ""}.</div>`;
+    return;
+  }
+
+  const totalItems = rows.length;
+  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const summary = `<div class="report-summary">
+    <span class="rs-pill"><strong>${totalItems}</strong> item${totalItems === 1 ? "" : "s"}</span>
+    <span class="rs-pill"><strong>${totalQty}</strong> total qty</span>
+    <span class="rs-pill">${escapeHTML(start.toLocaleDateString())} – ${escapeHTML(end.toLocaleDateString())}</span>
+  </div>`;
+
+  wrap.innerHTML = summary + rows.map(r => `
+    <div class="report-row">
+      <span class="r-name">${escapeHTML(r.itemName)}</span>
+      <span class="r-qty">${r.qty}</span>
+      <span class="r-unit">${escapeHTML(r.unit)}</span>
+    </div>`).join("");
+}
+
+window.onReportsPeriodChange = function (v) { reportsPeriod = v; renderReports(); };
+window.onReportsMonthChange = function (v) { reportsMonthFilter = v; renderReports(); };
+window.onReportsSearch = function (v) {
+  reportsSearchFilter = String(v || "").trim();
+  const clearBtn = document.getElementById("reportsSearchClear");
+  if (clearBtn) clearBtn.classList.toggle("hidden", reportsSearchFilter === "");
+  renderReports();
+};
+window.clearReportsSearch = function () {
+  reportsSearchFilter = "";
+  const input = document.getElementById("reportsSearch");
+  if (input) { input.value = ""; input.focus(); }
+  const clearBtn = document.getElementById("reportsSearchClear");
+  if (clearBtn) clearBtn.classList.add("hidden");
+  renderReports();
+};
+
+/* ============================================================
+   COLOR PICKER WIRING
+   ============================================================ */
+document.addEventListener("DOMContentLoaded", () => {
+  window.setAppColor(currentColor);
+  document.querySelectorAll(".color-swatch").forEach(swatch => {
+    swatch.addEventListener("click", () => {
+      window.setAppColor(swatch.dataset.color);
+    });
+  });
+});
 
 /* ============================================================
    UTIL
@@ -1843,10 +2120,18 @@ function populatePackUnitSelects() {
 /* ============================================================
    RENDER ALL
    ============================================================ */
-function render() {
-  renderDays(); renderCatalog(); renderUpdate(); renderGodown();
-  renderShipment(); renderHistory(); renderAlerts(); renderCutlery();
-}
+window.render = function () {
+  try { renderDays(); } catch (e) { console.error("renderDays:", e); }
+  try { renderCatalog(); } catch (e) { console.error("renderCatalog:", e); }
+  try { renderUpdate(); } catch (e) { console.error("renderUpdate:", e); }
+  try { renderGodown(); } catch (e) { console.error("renderGodown:", e); }
+  try { renderShipment(); } catch (e) { console.error("renderShipment:", e); }
+  try { renderHistory(); } catch (e) { console.error("renderHistory:", e); }
+  try { renderAlerts(); } catch (e) { console.error("renderAlerts:", e); }
+  try { renderCutlery(); } catch (e) { console.error("renderCutlery:", e); }
+  try { renderReports(); } catch (e) { console.error("renderReports:", e); }
+};
+function render() { window.render(); }
 
 /* ============================================================
    INIT
@@ -1855,22 +2140,29 @@ applyTheme(currentTheme);
 populatePackUnitSelects();
 
 (async () => {
-  await loadStockFromFirebase();
-  setRole(null);
-  document.getElementById("pinInput").focus();
-  render();
+  try {
+    await loadStockFromFirebase();
+  } catch (e) {
+    console.error("Load crashed:", e);
+  }
+  try { window.setRole(null); } catch (e) { console.error("setRole failed:", e); }
+  const pinEl = document.getElementById("pinInput");
+  if (pinEl) pinEl.focus();
+  try { window.render(); } catch (e) { console.error("Initial render failed:", e); }
 
-  onSnapshot(DOC_REF, (snap) => {
-    if (!snap.exists()) return;
-    const incoming = sanitizeStock(snap.data());
-    const incomingBundle = { ...incoming, shipment: incoming.shipment || [], shipmentMeta: incoming.shipmentMeta || {}, shipmentHistory: incoming.shipmentHistory || [] };
-    const currentBundle = { ...stock, shipment, shipmentMeta, shipmentHistory };
-    if (JSON.stringify(incomingBundle) !== JSON.stringify(currentBundle)) {
-      stock = incoming;
-      shipment = stock.shipment || [];
-      shipmentMeta = stock.shipmentMeta || { supplier: "", date: "", notes: "" };
-      shipmentHistory = stock.shipmentHistory || [];
-      render();
-    }
-  });
+  try {
+    onSnapshot(DOC_REF, (snap) => {
+      if (!snap.exists()) return;
+      const incoming = sanitizeStock(snap.data());
+      const incomingBundle = { ...incoming, shipment: incoming.shipment || [], shipmentMeta: incoming.shipmentMeta || {}, shipmentHistory: incoming.shipmentHistory || [] };
+      const currentBundle = { ...stock, shipment, shipmentMeta, shipmentHistory };
+      if (JSON.stringify(incomingBundle) !== JSON.stringify(currentBundle)) {
+        stock = incoming;
+        shipment = stock.shipment || [];
+        shipmentMeta = stock.shipmentMeta || { supplier: "", date: "", notes: "" };
+        shipmentHistory = stock.shipmentHistory || [];
+        window.render();
+      }
+    }, (err) => { console.error("onSnapshot error:", err); });
+  } catch (e) { console.error("onSnapshot setup failed:", e); }
 })();
