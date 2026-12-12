@@ -251,8 +251,8 @@
     <div class="card">
       <h3>📊 Collected items — history <span class="badge" id="reportsBadge">0</span></h3>
       <p class="hint">
-        Shows every item currently marked <strong>collected</strong>, grouped by when it was collected.
-        Use the period picker for this/last week, this/last month, or any past month.
+        Append-only log. Once an item is <strong>collected</strong>, the event stays here even if you
+        unmark it, reset the day, or remove the item. Tap a row to expand and see each individual collection.
       </p>
 
       <div class="pack-picker">
@@ -480,8 +480,6 @@
       if (e.key === "Enter") { e.preventDefault(); window.__lockTry(); }
     });
     if (pinEl) pinEl.focus();
-    
-    // Set initial color if saved
     var savedColor = localStorage.getItem("stockColor") || "gold";
     document.documentElement.setAttribute("data-color", savedColor);
   });
