@@ -35,6 +35,10 @@
     <button class="btn-del" onclick="window.closeDrawer && window.closeDrawer()" aria-label="Close menu">✕</button>
   </div>
   <nav class="drawer-nav">
+    <button class="drawer-item" data-nav="home" onclick="window.drawerGo && window.drawerGo('home')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+      Home
+    </button>
     <button class="drawer-item" data-nav="data" onclick="window.drawerGo && window.drawerGo('data')">
       <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/></svg>
       Daily stock data
@@ -51,6 +55,10 @@
       <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M11 2v9H8.5V2H6.5v9H4V2H2v11c0 2.21 1.79 4 4 4h1v5h2v-5h1c2.21 0 4-1.79 4-4V2h-3zm7 0v20h2V2h-2z"/></svg>
       Cutlery
     </button>
+    <button class="drawer-item" data-nav="menu" onclick="window.drawerGo && window.drawerGo('menu')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z"/></svg>
+      Food Menu
+    </button>
     <button class="drawer-item admin-only" data-nav="reports" onclick="window.drawerGo && window.drawerGo('reports')">
       <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
       Reports
@@ -62,7 +70,11 @@
     <div class="drawer-sep"></div>
     <button class="drawer-item admin-only" data-nav="alert" onclick="window.drawerGo && window.drawerGo('alert')">
       <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
-      Settings
+      Alert Settings
+    </button>
+    <button class="drawer-item admin-only" data-nav="settings" onclick="window.drawerGo && window.drawerGo('settings')">
+      <svg class="icon" viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.42.34.68.22l2.39-.96c.5.39 1.05.7 1.63.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.13-.55 1.63-.94l2.39.96c.26.12.54.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+      Home &amp; Roster Settings
     </button>
     <div class="drawer-sep"></div>
     <button class="drawer-item" onclick="window.lockApp && window.lockApp()">
@@ -90,17 +102,47 @@
   </header>
 
   <div class="tabs" role="tablist">
-    <button class="active" data-tab="data" onclick="window.showPage && window.showPage('data', this)">Daily stock data</button>
+    <button class="active" data-tab="home" onclick="window.showPage && window.showPage('home', this)">Home</button>
+    <button data-tab="data" onclick="window.showPage && window.showPage('data', this)">Daily stock data</button>
     <button data-tab="update" onclick="window.showPage && window.showPage('update', this)">Daily stock update</button>
     <button data-tab="godown" onclick="window.showPage && window.showPage('godown', this)">Godown</button>
     <button data-tab="cutlery" onclick="window.showPage && window.showPage('cutlery', this)">Cutlery</button>
+    <button data-tab="menu" onclick="window.showPage && window.showPage('menu', this)">Food Menu</button>
     <button class="admin-only" data-tab="shipment" onclick="window.showPage && window.showPage('shipment', this)">Shipments</button>
+    <button class="admin-only" data-tab="settings" onclick="window.showPage && window.showPage('settings', this)">Settings</button>
   </div>
 
   <div class="days" id="days" role="tablist" aria-label="Select day"></div>
 
+  <!-- HOME -->
+  <section id="home" role="tabpanel">
+    <div class="home-hero">
+      <h2 class="home-title">Today · <span id="homeTodayLabel"></span></h2>
+      <p class="home-sub" id="homeDateSub"></p>
+    </div>
+
+    <div class="home-grid">
+      <div class="home-card" id="homeMenuCard">
+        <div class="home-card-head">
+          <h3>🍽️ Today's Food Menu</h3>
+          <span class="home-badge" id="homeMenuDayBadge"></span>
+        </div>
+        <div id="homeMenuList" class="home-menu-list"></div>
+      </div>
+
+      <div class="home-card" id="homeRosterCard">
+        <div class="home-card-head">
+          <h3>👥 Today's Duty Roster</h3>
+          <span class="home-badge" id="homeRosterDayBadge"></span>
+        </div>
+        <p class="home-hint" id="homeRosterHint"></p>
+        <div id="homeRosterList" class="home-roster-list"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- STOCK DATA -->
-  <section id="data" role="tabpanel">
+  <section id="data" class="hidden" role="tabpanel">
     <div class="card admin-only hidden" id="pendingCard">
       <h3>Pending item requests <span class="badge" id="pendingBadge">0</span></h3>
       <div id="pendingList"></div>
@@ -246,6 +288,18 @@
     </div>
   </section>
 
+  <!-- FOOD MENU -->
+  <section id="menu" class="hidden" role="tabpanel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h3>🍽 Food Menu <span class="badge" id="menuDayBadge">—</span></h3>
+      </div>
+      <p class="hint">Weekly menu — repeats every week. Admin can edit; staff can view.</p>
+      <div class="days" id="menuDays" role="tablist" aria-label="Select menu day"></div>
+      <div id="menuList" class="menu-list"></div>
+    </div>
+  </section>
+
   <!-- REPORTS (drawer only) -->
   <section id="reports" class="hidden" role="tabpanel">
     <div class="card">
@@ -319,9 +373,8 @@
     </div>
   </section>
 
-  <!-- SETTINGS / ALERT SETTINGS -->
+  <!-- ALERT SETTINGS -->
   <section id="alert" class="hidden" role="tabpanel">
-    <!-- APP COLOR SETTINGS -->
     <div class="card">
       <h3>🎨 App Color</h3>
       <p class="hint">Choose an accent color for the app.</p>
@@ -350,6 +403,56 @@
                 aria-label="Clear search" onclick="window.clearAlertSearch && window.clearAlertSearch()">✕</button>
       </div>
       <div id="alertList"></div>
+    </div>
+  </section>
+
+  <!-- HOME & ROSTER SETTINGS -->
+  <section id="settings" class="hidden" role="tabpanel">
+    <div class="card">
+      <h3>🏠 Home screen</h3>
+      <p class="hint">Control what everyone sees on the Home tab.</p>
+      <label class="settings-row">
+        <input type="checkbox" id="setShowMenu" onchange="window.saveHomeSettings && window.saveHomeSettings()">
+        <span>Show today's food menu on Home</span>
+      </label>
+      <label class="settings-row">
+        <input type="checkbox" id="setShowRoster" onchange="window.saveHomeSettings && window.saveHomeSettings()">
+        <span>Show today's duty roster on Home</span>
+      </label>
+      <label class="settings-row">
+        <input type="checkbox" id="setAllowStaffSwap" onchange="window.saveHomeSettings && window.saveHomeSettings()">
+        <span>Allow staff to swap duties (drag &amp; drop)</span>
+      </label>
+    </div>
+
+    <div class="card">
+      <h3>👥 Duty Roster — weekly template</h3>
+      <p class="hint">
+        This is the recurring weekly template. Each weekday's slots are cloned to every matching date automatically.
+        When a staff member swaps on the Home screen, <strong>only that date changes</strong> — the template stays as set here.
+      </p>
+      <div class="settings-days" id="settingsRosterDays"></div>
+      <div class="settings-roster-list" id="settingsRosterList"></div>
+      <div class="settings-add-slot">
+        <input id="newSlotLabel" type="text" placeholder="Slot name (e.g. Morning)" maxlength="40">
+        <input id="newSlotPerson" type="text" placeholder="Person name (optional)" maxlength="60">
+        <button class="primary" style="margin-top:0; width:auto; padding:10px 16px;"
+                onclick="window.addRosterSlot && window.addRosterSlot()">+ Add slot</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h3>📜 Roster history <span class="badge" id="rosterHistoryBadge">0</span></h3>
+        <select class="s-unit-select" style="max-width:200px;"
+                onchange="window.onRosterHistoryFilterChange && window.onRosterHistoryFilterChange(this.value)">
+          <option value="all">All activity</option>
+          <option value="swap">Only swaps (dated)</option>
+          <option value="template">Only template edits</option>
+        </select>
+      </div>
+      <p class="hint">Every swap on Home and every template edit is logged with date &amp; time. Newest first.</p>
+      <div id="rosterHistoryList"></div>
     </div>
   </section>
 </div>
@@ -434,6 +537,27 @@
     <div class="modal-foot">
       <button class="btn-ghost" onclick="window.closeReleaseModal && window.closeReleaseModal()">Cancel</button>
       <button class="primary" style="margin-top:0;" onclick="window.confirmRelease && window.confirmRelease()">Release</button>
+    </div>
+  </div>
+</div>
+
+<!-- Food Menu dish modal -->
+<div class="modal-backdrop hidden" id="menuDishModal" onclick="if(event.target===this&&window.closeMenuDishModal)window.closeMenuDishModal()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3 id="menuDishModalTitle">Add dish</h3>
+      <button class="btn-del" onclick="window.closeMenuDishModal && window.closeMenuDishModal()" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <label>
+        <span>Dish name</span>
+        <input id="menuDishName" type="text" maxlength="80" placeholder="e.g. Rice & chicken curry">
+      </label>
+      <p id="menuDishModalError" class="menu-modal-error"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-ghost" onclick="window.closeMenuDishModal && window.closeMenuDishModal()">Cancel</button>
+      <button class="primary" style="margin-top:0;" onclick="window.saveMenuDish && window.saveMenuDish()">Save</button>
     </div>
   </div>
 </div>
