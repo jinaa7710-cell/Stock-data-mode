@@ -38,6 +38,10 @@ window.setRole = function (role) {
   const lock = document.getElementById("lockScreen");
   if (lock) lock.classList.toggle("hidden", !!role);
   try { applyRoleToUI(); } catch (e) { console.error("applyRoleToUI failed:", e); }
+  if (role) {
+    const homeBtn = document.querySelector('.tabs button[data-tab="home"]');
+    if (homeBtn) window.showPage("home", homeBtn);
+  }
 };
 
 function applyRoleToUI() {
@@ -45,9 +49,9 @@ function applyRoleToUI() {
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", isStaff));
   const visible = [...document.querySelectorAll('[role="tabpanel"]')]
     .filter(sec => !sec.classList.contains("hidden")).map(s => s.id);
-  const restrictedForStaff = ["shipment", "alert", "reports"];
+  const restrictedForStaff = ["shipment", "alert", "reports", "settings"];
   if (isStaff && visible.some(v => restrictedForStaff.includes(v))) {
-    window.showPage("data", document.querySelector('.tabs button[data-tab="data"]'));
+    window.showPage("home", document.querySelector('.tabs button[data-tab="home"]'));
   }
   document.querySelectorAll('.drawer-item.admin-only').forEach(el => el.classList.toggle("hidden", isStaff));
 }
@@ -122,7 +126,8 @@ let selectedUnit = "pack";
 
 let stock = {
   days: {}, godown: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
-  collectionLog: []
+  collectionLog: [], menu: {},
+  roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {}
 };
 let shipment = [];
 let shipmentMeta = { supplier: "", date: "", notes: "" };
@@ -133,11 +138,22 @@ let cutlerySearch = "", cutleryMonthFilter = "";
 let cutleryEditingId = null;
 let releaseEditingId = null;
 
+/* Menu state */
+let menuDay = todayName;
+let menuEditingId = null;
+let menuEditingMeal = null;
+let menuOpenMeals = new Set();
+
 /* Reports UI state */
 let reportsExpanded = new Set();
 let reportsPeriod = "this-month";
 let reportsMonthFilter = "";
 let reportsSearchFilter = "";
+
+/* Home / roster state */
+let settingsRosterDay = todayName;
+let dragSourceSlotId = null;
+let rosterHistoryFilter = "all";
 
 function makeEmptyDay() { return { catalog: [], items: [], hidden: [] }; }
 function nameKey(name) { return String(name || "").trim().toLowerCase(); }
@@ -154,7 +170,8 @@ function sanitizeStock(parsed) {
   const fresh = {
     days: {}, godown: [], shipment: [], shipmentMeta: {},
     shipmentHistory: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
-    collectionLog: []
+    collectionLog: [], menu: {},
+    roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {}
   };
   weekdays.forEach(d => (fresh.days[d] = makeEmptyDay()));
 
@@ -282,7 +299,6 @@ function sanitizeStock(parsed) {
           at: typeof r.at === "string" ? r.at : new Date().toISOString()
         })) : [];
 
-  /* APPEND-ONLY collection log — backfill id and source on legacy entries */
   fresh.collectionLog = Array.isArray(parsed?.collectionLog)
     ? parsed.collectionLog
         .filter(e => e && typeof e.itemName === "string")
@@ -298,6 +314,97 @@ function sanitizeStock(parsed) {
           source: e.source === "manual" ? "manual" : "collect"
         }))
     : [];
+
+  /* MENU */
+  const MENU_KEYS = ["breakfast", "lunch", "eveningTea", "dinner"];
+  weekdays.forEach(d => { fresh.menu[d] = { breakfast: [], lunch: [], eveningTea: [], dinner: [] }; });
+  if (parsed && typeof parsed === "object" && parsed.menu && typeof parsed.menu === "object") {
+    weekdays.forEach(day => {
+      const m = parsed.menu[day];
+      if (!m || typeof m !== "object") return;
+      MENU_KEYS.forEach(meal => {
+        const arr = Array.isArray(m[meal]) ? m[meal] : [];
+        fresh.menu[day][meal] = arr
+          .filter(x => x && typeof x.dish === "string" && x.dish.trim())
+          .map(x => ({
+            id: typeof x.id === "string" ? x.id : uid(),
+            dish: x.dish.trim().slice(0, 80)
+          }));
+      });
+    });
+  }
+
+  /* ROSTER — weekly template */
+  weekdays.forEach(d => {
+    const r = parsed?.roster?.[d];
+    const slots = Array.isArray(r?.slots) ? r.slots : [];
+    fresh.roster[d] = {
+      slots: slots
+        .filter(s => s && typeof s === "object")
+        .map(s => ({
+          id: typeof s.id === "string" ? s.id : uid(),
+          label: typeof s.label === "string" ? s.label.trim().slice(0, 40) : "Slot",
+          person: typeof s.person === "string" ? s.person.trim().slice(0, 60) : ""
+        }))
+    };
+  });
+
+  /* ROSTER DAYS — per-date overrides (key = "YYYY-MM-DD") */
+  fresh.rosterDays = {};
+  if (parsed?.rosterDays && typeof parsed.rosterDays === "object") {
+    Object.keys(parsed.rosterDays).forEach(dateKey => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+      const d = parsed.rosterDays[dateKey];
+      const slots = Array.isArray(d?.slots) ? d.slots : [];
+      fresh.rosterDays[dateKey] = {
+        slots: slots
+          .filter(s => s && typeof s === "object")
+          .map(s => ({
+            id: typeof s.id === "string" ? s.id : uid(),
+            label: typeof s.label === "string" ? s.label.trim().slice(0, 40) : "Slot",
+            person: typeof s.person === "string" ? s.person.trim().slice(0, 60) : ""
+          }))
+      };
+    });
+  }
+
+  /* ROSTER HISTORY — append-only */
+  fresh.rosterHistory = Array.isArray(parsed?.rosterHistory)
+    ? parsed.rosterHistory
+        .filter(h => h && typeof h.id === "string" && typeof h.type === "string")
+        .map(h => {
+          const base = {
+            id: h.id,
+            type: ["swap","add","edit","delete"].includes(h.type) ? h.type : "swap",
+            dateKey: typeof h.dateKey === "string" ? h.dateKey.slice(0, 10) : "",
+            weekday: typeof h.weekday === "string" ? h.weekday : "",
+            at: typeof h.at === "string" ? h.at : new Date().toISOString(),
+            by: h.by === "staff" ? "staff" : "admin"
+          };
+          if (base.type === "swap") {
+            return {
+              ...base,
+              fromLabel: typeof h.fromLabel === "string" ? h.fromLabel.slice(0, 40) : "",
+              fromPerson: typeof h.fromPerson === "string" ? h.fromPerson.slice(0, 60) : "",
+              toLabel: typeof h.toLabel === "string" ? h.toLabel.slice(0, 40) : "",
+              toPerson: typeof h.toPerson === "string" ? h.toPerson.slice(0, 60) : ""
+            };
+          }
+          return {
+            ...base,
+            label: typeof h.label === "string" ? h.label.slice(0, 40) : "",
+            person: typeof h.person === "string" ? h.person.slice(0, 60) : "",
+            note: typeof h.note === "string" ? h.note.slice(0, 200) : ""
+          };
+        }).slice(0, 2000) : [];
+
+  /* HOME SETTINGS */
+  const hs = parsed?.homeSettings && typeof parsed.homeSettings === "object" ? parsed.homeSettings : {};
+  fresh.homeSettings = {
+    showMenu: hs.showMenu !== false,
+    showRoster: hs.showRoster !== false,
+    allowStaffSwap: hs.allowStaffSwap !== false
+  };
 
   return fresh;
 }
@@ -454,14 +561,14 @@ window.closeDrawer = function () {
   document.getElementById("drawerBackdrop").classList.add("hidden");
 };
 window.drawerGo = function (page) {
-  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports")) {
+  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports" || page === "settings")) {
     window.toast("🚫 Admin only"); window.closeDrawer(); return;
   }
   window.showPage(page, document.querySelector(`.tabs button[data-tab="${page}"]`));
   window.closeDrawer();
 };
 window.showPage = function (page, button) {
-  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports")) {
+  if (currentRole === "staff" && (page === "shipment" || page === "alert" || page === "reports" || page === "settings")) {
     window.toast("🚫 Admin only"); return;
   }
   document.body.setAttribute("data-page", page);
@@ -681,7 +788,6 @@ window.deleteCatalogItem = function (i) {
     }
   });
   day.items = day.items.filter(it => nameKey(it.name) !== nameKey(name));
-  /* collectionLog is untouched — append-only */
   save(); renderCatalog(); renderUpdate(); renderDays(); renderGodown();
   window.toast(`"${name}" hidden for ${selectedDay}${toRemove.length ? ` · ${toRemove.length} update item removed` : ""}`);
 };
@@ -805,7 +911,6 @@ window.toggleCollected = function (id, value) {
       refundGodown(item.name, baseQty);
       item.collected = false;
       item.collectedAt = "";
-      /* collectionLog untouched — append-only */
     }
   }
   save(); renderUpdate(); renderGodown();
@@ -820,7 +925,6 @@ window.increaseQty = function (id) {
     refundGodown(item.name, oldBase);
     item.qty += 1;
     deductGodown(item.name, newBase);
-    /* log the delta as a new collection */
     logCollection({ name: item.name, qty: 1, unit }, selectedDay);
   } else item.qty += 1;
   save(); renderUpdate(); renderGodown();
@@ -856,7 +960,6 @@ window.directQtyChange = function (id, val) {
   save(); renderUpdate(); renderGodown();
 };
 
-/* NEW: remove one row from the current day (not from godown, not from catalog) */
 window.removeUpdateItem = function (id) {
   if (!requireAdmin("Remove item")) return;
   const day = currentDay();
@@ -869,7 +972,6 @@ window.removeUpdateItem = function (id) {
     refundGodown(item.name, baseQty);
   }
   day.items = day.items.filter(x => x.id !== id);
-  /* collectionLog untouched — append-only */
   save(); renderUpdate(); renderDays(); renderCatalog(); renderGodown();
   window.toast(`Removed "${item.name}" from ${selectedDay}`);
 };
@@ -879,7 +981,6 @@ window.clearCollected = function () {
   const day = currentDay(); const before = day.items.length;
   day.items = day.items.filter(x => !x.collected);
   const removed = before - day.items.length;
-  /* collectionLog untouched — append-only */
   save(); renderUpdate(); renderDays(); renderCatalog(); renderGodown();
   window.toast(removed ? `Removed ${removed} collected item${removed > 1 ? "s" : ""}` : "Nothing collected to remove");
 };
@@ -894,7 +995,6 @@ window.resetDay = function () {
     }
   });
   stock.days[selectedDay].items = [];
-  /* collectionLog untouched — append-only */
   save(); renderUpdate(); renderDays(); renderCatalog(); renderGodown();
   window.toast(`${selectedDay} update reset`);
 };
@@ -925,7 +1025,6 @@ window.unselectAll = function () {
       refundGodown(item.name, baseQty);
       item.collected = false;
       item.collectedAt = "";
-      /* collectionLog untouched — append-only */
     }
   });
   save(); renderUpdate(); renderGodown(); window.toast("Unmarked all (reports history preserved)");
@@ -1160,7 +1259,6 @@ window.deleteGodownItem = function (i) {
     if (Array.isArray(day.items)) day.items = day.items.filter(it => nameKey(it.name) !== key);
   });
   shipment = shipment.filter(s => nameKey(s.name) !== key);
-  /* collectionLog untouched — append-only */
   save(); renderGodown(); renderCatalog(); renderAlerts(); renderShipment(); renderDays(); renderUpdate();
   window.toast(`Deleted "${g.name}"`);
 };
@@ -2003,7 +2101,528 @@ window.deleteFilteredCutleryHistory = function () {
 function renderCutlery() { renderCutleryRegistered(); renderCutleryAudit(); window.renderCutleryHistory(); }
 
 /* ============================================================
-   REPORTS  (append-only, expandable rows)
+   FOOD MENU — Accordion
+   ============================================================ */
+const MENU_MEALS = [
+  { key: "breakfast",  label: "Breakfast"  },
+  { key: "lunch",      label: "Lunch"      },
+  { key: "eveningTea", label: "Evening Tea"},
+  { key: "dinner",     label: "Dinner"     }
+];
+
+function ensureMenuShape() {
+  if (!stock.menu || typeof stock.menu !== "object") stock.menu = {};
+  weekdays.forEach(d => {
+    if (!stock.menu[d] || typeof stock.menu[d] !== "object") stock.menu[d] = {};
+    MENU_MEALS.forEach(m => {
+      if (!Array.isArray(stock.menu[d][m.key])) stock.menu[d][m.key] = [];
+    });
+  });
+}
+
+window.changeMenuDay = function (day) {
+  menuDay = day;
+  renderMenu();
+};
+
+function renderMenu() {
+  const wrap = document.getElementById("menuList");
+  const dayWrap = document.getElementById("menuDays");
+  const dayBadge = document.getElementById("menuDayBadge");
+  if (!wrap) return;
+  ensureMenuShape();
+
+  const isAdmin = currentRole === "admin";
+
+  if (dayBadge) dayBadge.textContent = menuDay;
+
+  if (dayWrap) {
+    dayWrap.innerHTML = weekdays.map(d => {
+      const total = MENU_MEALS.reduce((s, m) => s + (stock.menu[d]?.[m.key]?.length || 0), 0);
+      return `<button class="day ${d === menuDay ? "active" : ""}" data-menuday="${escapeAttr(d)}" aria-pressed="${d === menuDay}">
+        <span class="dow">${d.slice(0,3)}</span>
+        ${total > 0 ? `<span class="dot" title="${total} dish(es)"></span>` : ""}
+      </button>`;
+    }).join("");
+    dayWrap.querySelectorAll("[data-menuday]").forEach(b =>
+      b.addEventListener("click", () => window.changeMenuDay(b.dataset.menuday))
+    );
+  }
+
+  const dayMenu = stock.menu[menuDay];
+
+  wrap.innerHTML = MENU_MEALS.map(meal => {
+    const dishes = dayMenu[meal.key] || [];
+    const openKey = `${menuDay}::${meal.key}`;
+    const isOpen = menuOpenMeals.has(openKey);
+    const rows = dishes.length === 0
+      ? `<div class="menu-empty">No dishes yet${isAdmin ? " — tap + Add" : ""}.</div>`
+      : dishes.map(x => `
+          <div class="menu-dish-row" data-dishid="${escapeAttr(x.id)}">
+            <span class="menu-dish-name">${escapeHTML(x.dish)}</span>
+            ${isAdmin ? `
+              <div class="menu-dish-actions">
+                <button class="btn-ghost" title="Edit" data-menuedit="${escapeAttr(x.id)}" data-meal="${meal.key}">⚙</button>
+                <button class="btn-del" title="Delete" data-menudel="${escapeAttr(x.id)}" data-meal="${meal.key}">✕</button>
+              </div>` : ""}
+          </div>`).join("");
+
+    return `<div class="menu-meal-card ${isOpen ? "open" : ""}" data-meal="${meal.key}">
+      <div class="menu-meal-head" data-menutoggle="${meal.key}">
+        <span class="menu-meal-title">${meal.label}<span class="menu-meal-count">${dishes.length}</span></span>
+        ${isAdmin ? `<button class="menu-add-btn" data-menuadd="${meal.key}">+ Add dish</button>` : ""}
+      </div>
+      <div class="menu-dish-list">${rows}</div>
+    </div>`;
+  }).join("");
+
+  wrap.querySelectorAll("[data-menutoggle]").forEach(head => {
+    head.addEventListener("click", (e) => {
+      if (e.target.closest("[data-menuadd]")) return;
+      const key = `${menuDay}::${head.dataset.menutoggle}`;
+      if (menuOpenMeals.has(key)) menuOpenMeals.delete(key);
+      else menuOpenMeals.add(key);
+      renderMenu();
+    });
+  });
+
+  if (isAdmin) {
+    wrap.querySelectorAll("[data-menuadd]").forEach(b =>
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMenuDishModal(null, b.dataset.menuadd);
+      })
+    );
+    wrap.querySelectorAll("[data-menuedit]").forEach(b =>
+      b.addEventListener("click", () => openMenuDishModal(b.dataset.menuedit, b.dataset.meal))
+    );
+    wrap.querySelectorAll("[data-menudel]").forEach(b =>
+      b.addEventListener("click", () => deleteMenuDish(b.dataset.meal, b.dataset.menudel))
+    );
+  }
+}
+
+window.openMenuDishModal = function (id, mealKey) {
+  if (!requireAdmin("Menu edit")) return;
+  ensureMenuShape();
+  menuEditingId = id || null;
+  menuEditingMeal = mealKey;
+  const arr = stock.menu[menuDay][mealKey];
+  const existing = id ? arr.find(x => x.id === id) : null;
+
+  document.getElementById("menuDishModalTitle").textContent =
+    existing ? "Edit dish" : `Add dish · ${MENU_MEALS.find(m => m.key === mealKey)?.label || ""}`;
+  document.getElementById("menuDishModalError").textContent = "";
+  const input = document.getElementById("menuDishName");
+  input.value = existing ? existing.dish : "";
+  document.getElementById("menuDishModal").classList.remove("hidden");
+  input.focus();
+};
+
+window.closeMenuDishModal = function () {
+  document.getElementById("menuDishModal").classList.add("hidden");
+  menuEditingId = null;
+  menuEditingMeal = null;
+};
+
+window.saveMenuDish = function () {
+  if (!requireAdmin("Menu edit")) return;
+  ensureMenuShape();
+  const input = document.getElementById("menuDishName");
+  const errEl = document.getElementById("menuDishModalError");
+  const dish = input.value.trim();
+  if (!dish) { errEl.textContent = "Dish name is required"; return; }
+  if (dish.length > 80) { errEl.textContent = "Dish name too long (max 80)"; return; }
+
+  const arr = stock.menu[menuDay][menuEditingMeal];
+
+  if (menuEditingId) {
+    const item = arr.find(x => x.id === menuEditingId);
+    if (!item) { errEl.textContent = "Dish no longer exists"; return; }
+    item.dish = dish;
+    window.toast(`"${dish}" updated`);
+  } else {
+    if (arr.some(x => nameKey(x.dish) === nameKey(dish))) {
+      errEl.textContent = `"${dish}" already in this meal`;
+      return;
+    }
+    arr.push({ id: uid(), dish });
+    window.toast(`"${dish}" added to ${MENU_MEALS.find(m => m.key === menuEditingMeal)?.label || ""}`);
+  }
+  menuOpenMeals.add(`${menuDay}::${menuEditingMeal}`);
+  save();
+  window.closeMenuDishModal();
+  renderMenu();
+};
+
+window.deleteMenuDish = function (mealKey, id) {
+  if (!requireAdmin("Menu delete")) return;
+  ensureMenuShape();
+  const arr = stock.menu[menuDay][mealKey];
+  const item = arr.find(x => x.id === id);
+  if (!item) return;
+  if (!confirm(`Delete "${item.dish}" from ${MENU_MEALS.find(m => m.key === mealKey)?.label || ""}?`)) return;
+  stock.menu[menuDay][mealKey] = arr.filter(x => x.id !== id);
+  save();
+  renderMenu();
+  window.toast(`"${item.dish}" removed`);
+};
+
+/* ============================================================
+   HOME + ROSTER + SETTINGS
+   ============================================================ */
+function ensureRosterShape() {
+  if (!stock.roster || typeof stock.roster !== "object") stock.roster = {};
+  weekdays.forEach(d => {
+    if (!stock.roster[d] || !Array.isArray(stock.roster[d].slots)) stock.roster[d] = { slots: [] };
+  });
+  if (!stock.rosterDays || typeof stock.rosterDays !== "object") stock.rosterDays = {};
+  if (!Array.isArray(stock.rosterHistory)) stock.rosterHistory = [];
+  if (!stock.homeSettings) stock.homeSettings = { showMenu: true, showRoster: true, allowStaffSwap: true };
+}
+
+function templateSlots(day) {
+  ensureRosterShape();
+  return stock.roster[day]?.slots || [];
+}
+
+function dateKey(d = new Date()) {
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function weekdayOfDate(d = new Date()) { return weekdays[d.getDay()]; }
+
+function cloneSlots(slots) {
+  return (slots || []).map(s => ({ id: uid(), label: s.label, person: s.person }));
+}
+
+function logRosterHistory(entry) {
+  ensureRosterShape();
+  stock.rosterHistory.unshift({
+    id: uid(),
+    at: new Date().toISOString(),
+    by: currentRole === "staff" ? "staff" : "admin",
+    ...entry
+  });
+  if (stock.rosterHistory.length > 2000) stock.rosterHistory.length = 2000;
+}
+
+window.renderHome = function () {
+  ensureRosterShape();
+  ensureMenuShape();
+  const now = new Date();
+  const todayKey = dateKey(now);
+  const today = weekdayOfDate(now);
+
+  const label = document.getElementById("homeTodayLabel");
+  const sub = document.getElementById("homeDateSub");
+  if (label) label.textContent = today;
+  if (sub) sub.textContent = now.toLocaleDateString(undefined, { day: "2-digit", month: "long", year: "numeric" });
+
+  /* Menu card */
+  const menuCard = document.getElementById("homeMenuCard");
+  if (menuCard) menuCard.style.display = stock.homeSettings.showMenu ? "" : "none";
+  const menuBadge = document.getElementById("homeMenuDayBadge");
+  if (menuBadge) menuBadge.textContent = today;
+  const menuList = document.getElementById("homeMenuList");
+  if (menuList && stock.homeSettings.showMenu) {
+    const dayMenu = stock.menu?.[today] || {};
+    menuList.innerHTML = MENU_MEALS.map(meal => {
+      const dishes = dayMenu[meal.key] || [];
+      const rows = dishes.length === 0
+        ? `<div class="menu-empty">No dishes</div>`
+        : dishes.map(x => `<div class="menu-dish-row"><span class="menu-dish-name">${escapeHTML(x.dish)}</span></div>`).join("");
+      return `<div class="menu-meal-card open">
+        <div class="menu-meal-head"><span class="menu-meal-title">${meal.label}<span class="menu-meal-count">${dishes.length}</span></span></div>
+        <div class="menu-dish-list">${rows}</div>
+      </div>`;
+    }).join("");
+  }
+
+  /* Roster card */
+  const rosterCard = document.getElementById("homeRosterCard");
+  if (rosterCard) rosterCard.style.display = stock.homeSettings.showRoster ? "" : "none";
+  const rosterBadge = document.getElementById("homeRosterDayBadge");
+  if (rosterBadge) rosterBadge.textContent = today;
+  const hint = document.getElementById("homeRosterHint");
+  const canDrag = stock.homeSettings.allowStaffSwap && (currentRole === "admin" || currentRole === "staff");
+  const hasOverride = !!stock.rosterDays[todayKey];
+  if (hint) {
+    const base = canDrag
+      ? "Drag a name onto another slot to swap duties (only today changes)."
+      : "Duty swaps are disabled in Settings.";
+    hint.textContent = hasOverride ? base + " Today uses a custom roster." : base;
+  }
+  const rosterList = document.getElementById("homeRosterList");
+  if (rosterList && stock.homeSettings.showRoster) {
+    /* Show override if it exists; else show template (without creating override). */
+    const slots = stock.rosterDays[todayKey]
+      ? stock.rosterDays[todayKey].slots
+      : templateSlots(today);
+    if (slots.length === 0) {
+      rosterList.innerHTML = `<div class="empty">No duty slots for ${today}.${currentRole === "admin" ? " Add them in Settings." : ""}</div>`;
+    } else {
+      rosterList.innerHTML = slots.map(s => `
+        <div class="roster-slot" data-slotid="${escapeAttr(s.id)}" data-draggable="${canDrag ? "true" : "false"}">
+          <span class="rs-label">${escapeHTML(s.label)}</span>
+          <span class="rs-person ${s.person ? "" : "rs-empty"}">${escapeHTML(s.person || "— unassigned —")}</span>
+        </div>`).join("");
+      if (canDrag) wireRosterDrag(rosterList);
+    }
+  }
+};
+
+function wireRosterDrag(root) {
+  root.querySelectorAll(".roster-slot").forEach(el => {
+    el.setAttribute("draggable", "true");
+    el.addEventListener("dragstart", e => {
+      dragSourceSlotId = el.dataset.slotid;
+      el.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", el.dataset.slotid); } catch (_) {}
+    });
+    el.addEventListener("dragend", () => {
+      el.classList.remove("dragging");
+      root.querySelectorAll(".drop-target").forEach(x => x.classList.remove("drop-target"));
+      dragSourceSlotId = null;
+    });
+    el.addEventListener("dragover", e => {
+      if (!dragSourceSlotId || el.dataset.slotid === dragSourceSlotId) return;
+      e.preventDefault();
+      el.classList.add("drop-target");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drop-target"));
+    el.addEventListener("drop", e => {
+      e.preventDefault();
+      el.classList.remove("drop-target");
+      const targetId = el.dataset.slotid;
+      if (dragSourceSlotId && targetId && dragSourceSlotId !== targetId) {
+        swapRosterSlots(dragSourceSlotId, targetId);
+      }
+    });
+  });
+}
+
+function swapRosterSlots(idA, idB) {
+  const now = new Date();
+  const todayKey = dateKey(now);
+  const today = weekdayOfDate(now);
+
+  const isOverride = !!stock.rosterDays[todayKey];
+
+  if (!isOverride) {
+    /* Create override from template. The ids on screen are template ids,
+       so locate by index in the template and apply to the freshly cloned override. */
+    const tpl = templateSlots(today);
+    const idxA = tpl.findIndex(s => s.id === idA);
+    const idxB = tpl.findIndex(s => s.id === idB);
+    if (idxA < 0 || idxB < 0) { window.renderHome(); return; }
+    stock.rosterDays[todayKey] = { slots: cloneSlots(tpl) };
+    const cloned = stock.rosterDays[todayKey].slots;
+    const a = cloned[idxA], b = cloned[idxB];
+    if (!a || !b) return;
+    const beforeA = a.person, beforeB = b.person;
+    a.person = beforeB; b.person = beforeA;
+    logRosterHistory({
+      type: "swap", dateKey: todayKey, weekday: today,
+      fromLabel: a.label, fromPerson: beforeA,
+      toLabel: b.label, toPerson: beforeB
+    });
+    save(); window.renderHome();
+    window.toast(`Swapped ${a.label} ↔ ${b.label} (today only)`);
+    return;
+  }
+
+  /* Override exists — swap by id directly. */
+  const slots = stock.rosterDays[todayKey].slots;
+  const a = slots.find(s => s.id === idA);
+  const b = slots.find(s => s.id === idB);
+  if (!a || !b) return;
+  const beforeA = a.person, beforeB = b.person;
+  a.person = beforeB; b.person = beforeA;
+  logRosterHistory({
+    type: "swap", dateKey: todayKey, weekday: today,
+    fromLabel: a.label, fromPerson: beforeA,
+    toLabel: b.label, toPerson: beforeB
+  });
+  save(); window.renderHome();
+  window.toast(`Swapped ${a.label} ↔ ${b.label} (today only)`);
+}
+
+/* ---- Settings: home toggles ---- */
+window.saveHomeSettings = function () {
+  if (!requireAdmin("Home settings")) return;
+  ensureRosterShape();
+  const m = document.getElementById("setShowMenu");
+  const r = document.getElementById("setShowRoster");
+  const s = document.getElementById("setAllowStaffSwap");
+  stock.homeSettings = {
+    showMenu: !!(m && m.checked),
+    showRoster: !!(r && r.checked),
+    allowStaffSwap: !!(s && s.checked)
+  };
+  save();
+  window.renderHome();
+  window.toast("Home settings saved");
+};
+
+/* ---- Settings: roster template editor ---- */
+window.changeSettingsRosterDay = function (day) {
+  settingsRosterDay = day;
+  renderSettings();
+};
+
+function renderSettings() {
+  if (currentRole !== "admin") return;
+  ensureRosterShape();
+
+  const m = document.getElementById("setShowMenu");
+  const r = document.getElementById("setShowRoster");
+  const s = document.getElementById("setAllowStaffSwap");
+  if (m) m.checked = !!stock.homeSettings.showMenu;
+  if (r) r.checked = !!stock.homeSettings.showRoster;
+  if (s) s.checked = !!stock.homeSettings.allowStaffSwap;
+
+  const daysWrap = document.getElementById("settingsRosterDays");
+  if (daysWrap) {
+    daysWrap.innerHTML = weekdays.map(d =>
+      `<button class="${d === settingsRosterDay ? "active" : ""}" onclick="window.changeSettingsRosterDay('${escapeAttr(d)}')">${d.slice(0,3)}</button>`
+    ).join("");
+  }
+
+  const list = document.getElementById("settingsRosterList");
+  if (list) {
+    const slots = templateSlots(settingsRosterDay);
+    if (slots.length === 0) {
+      list.innerHTML = `<div class="empty">No template slots for ${settingsRosterDay} yet.</div>`;
+    } else {
+      list.innerHTML = slots.map(sl => `
+        <div class="settings-roster-row">
+          <input type="text" value="${escapeAttr(sl.label)}" placeholder="Slot name" maxlength="40"
+                 onchange="window.updateRosterSlot('${escapeAttr(sl.id)}','label',this.value)">
+          <input type="text" value="${escapeAttr(sl.person)}" placeholder="Person" maxlength="60"
+                 onchange="window.updateRosterSlot('${escapeAttr(sl.id)}','person',this.value)">
+          <button class="btn-del" title="Delete slot" onclick="window.deleteRosterSlot('${escapeAttr(sl.id)}')">✕</button>
+        </div>`).join("");
+    }
+  }
+
+  renderRosterHistory();
+}
+
+window.updateRosterSlot = function (id, field, value) {
+  if (!requireAdmin("Roster edit")) return;
+  const slots = templateSlots(settingsRosterDay);
+  const sl = slots.find(s => s.id === id);
+  if (!sl) return;
+  if (field === "label") sl.label = String(value || "").trim().slice(0, 40) || "Slot";
+  else if (field === "person") sl.person = String(value || "").trim().slice(0, 60);
+  logRosterHistory({
+    type: "edit", weekday: settingsRosterDay,
+    label: sl.label, person: sl.person, note: `field:${field}`
+  });
+  save();
+  window.renderHome();
+  renderSettings();
+};
+
+window.addRosterSlot = function () {
+  if (!requireAdmin("Roster edit")) return;
+  ensureRosterShape();
+  const labelEl = document.getElementById("newSlotLabel");
+  const personEl = document.getElementById("newSlotPerson");
+  const label = labelEl.value.trim();
+  const person = personEl.value.trim();
+  if (!label) { window.toast("Enter a slot name"); return; }
+  const slots = templateSlots(settingsRosterDay);
+  if (slots.some(s => nameKey(s.label) === nameKey(label))) {
+    window.toast(`"${label}" already exists for ${settingsRosterDay}`);
+    return;
+  }
+  slots.push({ id: uid(), label: label.slice(0, 40), person: person.slice(0, 60) });
+  labelEl.value = ""; personEl.value = "";
+  logRosterHistory({
+    type: "add", weekday: settingsRosterDay,
+    label: label.slice(0, 40), person: person.slice(0, 60)
+  });
+  save();
+  renderSettings();
+  window.renderHome();
+  window.toast(`Added "${label}" to ${settingsRosterDay}`);
+};
+
+window.deleteRosterSlot = function (id) {
+  if (!requireAdmin("Roster edit")) return;
+  const slots = templateSlots(settingsRosterDay);
+  const sl = slots.find(s => s.id === id);
+  if (!sl) return;
+  if (!confirm(`Delete slot "${sl.label}"${sl.person ? ` (currently: ${sl.person})` : ""} from ${settingsRosterDay}?`)) return;
+  stock.roster[settingsRosterDay].slots = slots.filter(s => s.id !== id);
+  logRosterHistory({
+    type: "delete", weekday: settingsRosterDay,
+    label: sl.label, person: sl.person
+  });
+  save();
+  renderSettings();
+  window.renderHome();
+  window.toast(`Deleted "${sl.label}"`);
+};
+
+/* ---- Roster history viewer ---- */
+window.onRosterHistoryFilterChange = function (v) {
+  rosterHistoryFilter = v || "all";
+  renderRosterHistory();
+};
+
+function rosterHistoryEntryLabel(h) {
+  if (h.type === "swap") {
+    return `${h.fromLabel}: ${h.fromPerson || "—"} ↔ ${h.toLabel}: ${h.toPerson || "—"}`;
+  }
+  if (h.type === "add") return `Added "${h.label}"${h.person ? ` → ${h.person}` : ""}`;
+  if (h.type === "edit") return `Edited "${h.label}"${h.person ? ` → ${h.person}` : ""}`;
+  if (h.type === "delete") return `Deleted "${h.label}"${h.person ? ` (was ${h.person})` : ""}`;
+  return h.type;
+}
+
+function renderRosterHistory() {
+  if (currentRole !== "admin") return;
+  const wrap = document.getElementById("rosterHistoryList");
+  const badge = document.getElementById("rosterHistoryBadge");
+  if (!wrap) return;
+
+  ensureRosterShape();
+  let list = stock.rosterHistory;
+  if (rosterHistoryFilter === "swap") list = list.filter(h => h.type === "swap");
+  else if (rosterHistoryFilter === "template") list = list.filter(h => h.type !== "swap");
+
+  if (badge) badge.textContent = String(list.length);
+
+  if (list.length === 0) {
+    wrap.innerHTML = `<div class="empty">No roster history yet.</div>`;
+    return;
+  }
+
+  wrap.innerHTML = list.map(h => {
+    const when = new Date(h.at).toLocaleString(undefined, {
+      day: "2-digit", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+    const scope = h.type === "swap"
+      ? `${h.weekday} · ${h.dateKey}`
+      : `Template · ${h.weekday}`;
+    const badgeType = h.type === "swap" ? "swap" : "template";
+    return `<div class="roster-history-entry">
+      <div class="rhe-head">
+        <span class="rhe-title"><span class="rhe-type rhe-type-${badgeType}">${h.type}</span> ${escapeHTML(rosterHistoryEntryLabel(h))}</span>
+        <span class="rhe-when">${escapeHTML(scope)} · ${escapeHTML(when)} · by ${escapeHTML(h.by)}</span>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+/* ============================================================
+   REPORTS
    ============================================================ */
 function getWeekRange(offset) {
   const now = new Date();
@@ -2079,7 +2698,6 @@ function renderReports() {
     ? inRange.filter(e => e.itemName.toLowerCase().includes(filter))
     : inRange;
 
-  /* group by name||unit */
   const groups = new Map();
   filtered.forEach(e => {
     const key = `${nameKey(e.itemName)}||${e.unit}`;
@@ -2217,7 +2835,11 @@ window.render = function () {
   try { renderHistory(); } catch (e) { console.error("renderHistory:", e); }
   try { renderAlerts(); } catch (e) { console.error("renderAlerts:", e); }
   try { renderCutlery(); } catch (e) { console.error("renderCutlery:", e); }
+  try { renderMenu(); } catch (e) { console.error("renderMenu:", e); }
   try { renderReports(); } catch (e) { console.error("renderReports:", e); }
+  try { renderSettings(); } catch (e) { console.error("renderSettings:", e); }
+  try { renderRosterHistory(); } catch (e) { console.error("renderRosterHistory:", e); }
+  try { window.renderHome(); } catch (e) { console.error("renderHome:", e); }
 };
 function render() { window.render(); }
 
