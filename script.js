@@ -2365,17 +2365,13 @@ function logRosterHistory(entry) {
   if (stock.rosterHistory.length > 2000) stock.rosterHistory.length = 2000;
 }
 
+/* ---- Home roster: display + tap-to-assign for today (admin) + drag-to-swap ---- */
 window.renderHome = function () {
   ensureRosterShape();
   ensureMenuShape();
   const now = new Date();
   const todayKey = dateKey(now);
   const today = weekdayOfDate(now);
-
-  const label = document.getElementById("homeTodayLabel");
-  const sub = document.getElementById("homeDateSub");
-  if (label) label.textContent = today;
-  if (sub) sub.textContent = now.toLocaleDateString(undefined, { day: "2-digit", month: "long", year: "numeric" });
 
   const menuCard = document.getElementById("homeMenuCard");
   if (menuCard) menuCard.style.display = stock.homeSettings.showMenu ? "" : "none";
@@ -2402,13 +2398,17 @@ window.renderHome = function () {
   if (rosterBadge) rosterBadge.textContent = today;
   const hint = document.getElementById("homeRosterHint");
   const canDrag = stock.homeSettings.allowStaffSwap && (currentRole === "admin" || currentRole === "staff");
+  const canTapAssign = currentRole === "admin";
   const hasOverride = !!stock.rosterDays[todayKey];
   if (hint) {
-    const base = canDrag
-      ? "Drag a name onto another slot to swap duties (only today changes)."
-      : "Duty swaps are disabled in Settings.";
-    hint.textContent = hasOverride ? base + " Today uses a custom roster." : base;
+    const parts = [];
+    if (canTapAssign) parts.push("Tap a slot to assign a person for today.");
+    if (canDrag) parts.push("Drag a name onto another slot to swap duties (only today changes).");
+    if (!canDrag && !canTapAssign) parts.push("Duty swaps are disabled in Settings.");
+    if (hasOverride) parts.push("Today uses a custom roster.");
+    hint.textContent = parts.join(" ");
   }
+
   const rosterList = document.getElementById("homeRosterList");
   if (rosterList && stock.homeSettings.showRoster) {
     const slots = stock.rosterDays[todayKey]
@@ -2420,11 +2420,56 @@ window.renderHome = function () {
       rosterList.innerHTML = slots.map(s => `
         <div class="roster-slot" data-slotid="${escapeAttr(s.id)}" data-draggable="${canDrag ? "true" : "false"}">
           <span class="rs-label">${escapeHTML(s.label)}</span>
-          <span class="rs-person ${s.person ? "" : "rs-empty"}">${escapeHTML(s.person || "— unassigned —")}</span>
+          <span class="rs-person ${s.person ? "" : "rs-empty"}">
+            ${escapeHTML(s.person || "— unassigned —")}
+            ${canTapAssign ? `<span class="rs-edit-hint">tap to edit</span>` : ""}
+          </span>
         </div>`).join("");
+
       if (canDrag) wireRosterDrag(rosterList);
+
+      if (canTapAssign) {
+        rosterList.querySelectorAll(".roster-slot").forEach(el => {
+          el.classList.add("tap-edit");
+          el.addEventListener("click", () => openHomeAssignModal(el.dataset.slotid));
+        });
+      }
     }
   }
+};
+
+window.openHomeAssignModal = function (slotId) {
+  if (!requireAdmin("Assign person")) return;
+  const now = new Date();
+  const todayKey = dateKey(now);
+  const today = weekdayOfDate(now);
+
+  if (!stock.rosterDays[todayKey]) {
+    const tpl = templateSlots(today);
+    stock.rosterDays[todayKey] = { slots: cloneSlots(tpl) };
+  }
+  const slots = stock.rosterDays[todayKey].slots;
+  const sl = slots.find(s => s.id === slotId);
+  if (!sl) return;
+
+  const people = stock.people || DEFAULT_PEOPLE;
+  const current = sl.person || "";
+  const promptMsg = `Assign person for "${sl.label}" (today only)\n\nCurrent: ${current || "— unassigned —"}\nAvailable: ${people.join(", ")}\n\nType a name (pick from list or enter new). Leave blank to unassign.`;
+  const input = prompt(promptMsg, current);
+  if (input === null) return;
+  const val = input.trim().slice(0, 60);
+
+  sl.person = val;
+  if (val && !(stock.people || []).some(p => nameKey(p) === nameKey(val))) {
+    stock.people = [...(stock.people || []), val];
+  }
+  logRosterHistory({
+    type: "edit", dateKey: todayKey, weekday: today,
+    label: sl.label, person: val, note: "home-assign"
+  });
+  save();
+  window.renderHome();
+  window.toast(val ? `"${sl.label}" → ${val} (today only)` : `"${sl.label}" unassigned (today only)`);
 };
 
 function wireRosterDrag(root) {
@@ -2650,6 +2695,7 @@ window.updateRosterSlot = function (id, field, value) {
     if (v && !(stock.people || []).some(p => nameKey(p) === nameKey(v))) {
       stock.people = [...(stock.people || []), v];
     }
+    window.toast(v ? `${sl.label} → ${v} (template)` : `${sl.label} unassigned (template)`);
   }
   logRosterHistory({
     type: "edit", weekday: settingsRosterDay,
@@ -2711,10 +2757,18 @@ window.deleteRosterSlot = function (id) {
   window.toast(`Slot "${sl.label}" deleted`);
 };
 
+/* ---- Roster history with delete ---- */
 window.onRosterHistoryFilterChange = function (value) {
   rosterHistoryFilter = ["all","swap","template"].includes(value) ? value : "all";
   renderRosterHistory();
 };
+
+function currentRosterHistoryFiltered() {
+  let entries = stock.rosterHistory;
+  if (rosterHistoryFilter === "swap") entries = entries.filter(e => e.type === "swap");
+  else if (rosterHistoryFilter === "template") entries = entries.filter(e => e.type !== "swap");
+  return entries;
+}
 
 function renderRosterHistory() {
   if (currentRole !== "admin") return;
@@ -2723,12 +2777,13 @@ function renderRosterHistory() {
   const badge = document.getElementById("rosterHistoryBadge");
   if (!list) return;
 
-  let entries = stock.rosterHistory;
-  if (rosterHistoryFilter === "swap") entries = entries.filter(e => e.type === "swap");
-  else if (rosterHistoryFilter === "template") entries = entries.filter(e => e.type !== "swap");
+  const entries = currentRosterHistoryFiltered();
 
   if (badge) badge.textContent = String(entries.length);
-  if (entries.length === 0) { list.innerHTML = `<div class="empty">No roster history yet.</div>`; return; }
+  if (entries.length === 0) {
+    list.innerHTML = `<div class="empty">No roster history yet.</div>`;
+    return;
+  }
 
   list.innerHTML = entries.map(e => {
     const when = new Date(e.at).toLocaleString();
@@ -2741,16 +2796,56 @@ function renderRosterHistory() {
       sub = `${e.weekday} (${e.dateKey})`;
     } else {
       title = `${e.label}: ${e.person || "—"} (${e.type})`;
-      sub = e.weekday || "";
+      sub = e.weekday || (e.dateKey ? `${e.dateKey} (today)` : "");
     }
-    return `<div class="roster-history-entry">
+    const canDelete = currentRole === "admin";
+    return `<div class="roster-history-entry" data-rhid="${escapeAttr(e.id)}">
       <div class="rhe-head">
         <span class="rhe-title"><span class="rhe-type ${typeClass}">${typeLabel}</span>${escapeHTML(title)}</span>
         <span class="rhe-when">${escapeHTML(when)} · ${escapeHTML(sub)} · by ${e.by}</span>
       </div>
+      ${canDelete ? `<button class="rhe-delete" title="Delete this entry" aria-label="Delete this entry" data-delrh="${escapeAttr(e.id)}">✕</button>` : ""}
     </div>`;
   }).join("");
+
+  list.querySelectorAll("[data-delrh]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteRosterHistoryEntry(btn.dataset.delrh);
+    });
+  });
 }
+
+window.deleteRosterHistoryEntry = function (id) {
+  if (!requireAdmin("Delete roster history entry")) return;
+  const entry = stock.rosterHistory.find(h => h.id === id);
+  if (!entry) return;
+  const when = new Date(entry.at).toLocaleString();
+  const desc = entry.type === "swap"
+    ? `${entry.fromLabel}: ${entry.fromPerson || "—"} ↔ ${entry.toLabel}: ${entry.toPerson || "—"}`
+    : `${entry.label}: ${entry.person || "—"} (${entry.type})`;
+  if (!confirm(`Delete this roster history entry?\n\n${desc}\n${when}\n\nThis cannot be undone.`)) return;
+  stock.rosterHistory = stock.rosterHistory.filter(h => h.id !== id);
+  save();
+  renderRosterHistory();
+  window.toast("Roster history entry deleted");
+};
+
+window.deleteAllRosterHistory = function () {
+  if (!requireAdmin("Clear roster history")) return;
+  const entries = currentRosterHistoryFiltered();
+  if (entries.length === 0) { window.toast("Nothing to delete with the current filter"); return; }
+  const isAll = entries.length === stock.rosterHistory.length;
+  const msg = isAll
+    ? `Delete ALL ${entries.length} roster history entr${entries.length === 1 ? "y" : "ies"}?\n\nThis cannot be undone.`
+    : `Delete ${entries.length} matching roster history entr${entries.length === 1 ? "y" : "ies"} (filter: ${rosterHistoryFilter})?\n\nThis cannot be undone.`;
+  if (!confirm(msg)) return;
+  const toRemove = new Set(entries.map(e => e.id));
+  stock.rosterHistory = stock.rosterHistory.filter(e => !toRemove.has(e.id));
+  save();
+  renderRosterHistory();
+  window.toast(`Deleted ${toRemove.size} roster history entr${toRemove.size === 1 ? "y" : "ies"}`);
+};
 
 /* ============================================================
    REPORTS
