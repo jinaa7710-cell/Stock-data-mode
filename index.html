@@ -5,23 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Daily Stock Manager · Advanced</title>
   <link rel="stylesheet" href="style.css">
+  <script>
+    (function(){
+      try {
+        var c = localStorage.getItem("stockColor") || "gold";
+        document.documentElement.setAttribute("data-color", c);
+      } catch(e) {}
+    })();
+  </script>
 </head>
 <body>
 
 <!-- ===== PIN Lock Screen ===== -->
-<div class="lock-screen" id="lockScreen">
+<div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-label="Unlock app">
   <div class="lock-box">
     <h2>
       <svg class="icon" viewBox="0 0 24 24" style="width:24px;height:24px;vertical-align:-4px;margin-right:6px;"><path fill="currentColor" d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
       <span>Daily Stock</span> Manager
     </h2>
     <p class="lock-hint">Enter your PIN to continue</p>
-    <input id="pinInput" type="password" inputmode="numeric" maxlength="6"
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="4"
            placeholder="••••" autocomplete="off">
     <div class="lock-role">Choose role</div>
     <div class="lock-buttons">
       <button type="button" class="lock-role-btn" onclick="window.__lockTry && window.__lockTry('staff')">Staff</button>
-      <button type="button" class="lock-role-btn gold" onclick="window.__lockTry && window.__lockTry('admin')">Admin</button>
+      <button type="button" class="lock-role-btn" onclick="window.__lockTry && window.__lockTry('admin')">Admin</button>
     </div>
     <p class="lock-error" id="lockError"></p>
   </div>
@@ -301,7 +309,7 @@
   </section>
 
   <!-- REPORTS (drawer only) -->
-  <section id="reports" class="hidden" role="tabpanel">
+  <section id="reports" class="hidden admin-only" role="tabpanel">
     <div class="card">
       <h3>📊 Collected items — history <span class="badge" id="reportsBadge">0</span></h3>
       <p class="hint">
@@ -337,7 +345,7 @@
   </section>
 
   <!-- SHIPMENTS -->
-  <section id="shipment" class="hidden" role="tabpanel">
+  <section id="shipment" class="hidden admin-only" role="tabpanel">
     <div class="card" id="shipmentCard">
       <h3>Shipment order <span id="shipmentCountBadge" class="badge">0 items</span></h3>
       <p class="hint">Go to the Godown page and tap the <strong>+</strong> button to add items here.</p>
@@ -374,7 +382,7 @@
   </section>
 
   <!-- ALERT SETTINGS -->
-  <section id="alert" class="hidden" role="tabpanel">
+  <section id="alert" class="hidden admin-only" role="tabpanel">
     <div class="card">
       <h3>🎨 App Color</h3>
       <p class="hint">Choose an accent color for the app.</p>
@@ -407,7 +415,7 @@
   </section>
 
   <!-- HOME & ROSTER SETTINGS -->
-  <section id="settings" class="hidden" role="tabpanel">
+  <section id="settings" class="hidden admin-only" role="tabpanel">
     <div class="card">
       <h3>🏠 Home screen</h3>
       <p class="hint">Control what everyone sees on the Home tab.</p>
@@ -430,12 +438,18 @@
       <p class="hint">
         This is the recurring weekly template. Each weekday's slots are cloned to every matching date automatically.
         When a staff member swaps on the Home screen, <strong>only that date changes</strong> — the template stays as set here.
+        Slot names come from the fixed list; pick a person or choose <strong>Other…</strong> to add a new name.
       </p>
       <div class="settings-days" id="settingsRosterDays"></div>
       <div class="settings-roster-list" id="settingsRosterList"></div>
       <div class="settings-add-slot">
-        <input id="newSlotLabel" type="text" placeholder="Slot name (e.g. Morning)" maxlength="40">
-        <input id="newSlotPerson" type="text" placeholder="Person name (optional)" maxlength="60">
+        <select id="newSlotLabel" class="slot-select" aria-label="Slot name">
+          <!-- populated by JS with ROSTER_SLOTS -->
+        </select>
+        <select id="newSlotPersonSelect" class="person-select" aria-label="Person" onchange="window.onNewSlotPersonChange && window.onNewSlotPersonChange()">
+          <!-- populated by JS with stock.people + "Other…" -->
+        </select>
+        <input id="newSlotPersonOther" class="person-other hidden" type="text" placeholder="New person name" maxlength="60">
         <button class="primary" style="margin-top:0; width:auto; padding:10px 16px;"
                 onclick="window.addRosterSlot && window.addRosterSlot()">+ Add slot</button>
       </div>
@@ -444,7 +458,7 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <h3>📜 Roster history <span class="badge" id="rosterHistoryBadge">0</span></h3>
-        <select class="s-unit-select" style="max-width:200px;"
+        <select class="s-unit-select roster-history-filter" style="max-width:200px;"
                 onchange="window.onRosterHistoryFilterChange && window.onRosterHistoryFilterChange(this.value)">
           <option value="all">All activity</option>
           <option value="swap">Only swaps (dated)</option>
@@ -523,7 +537,7 @@
       <button class="btn-del" onclick="window.closeReleaseModal && window.closeReleaseModal()" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
-      <p class="hint" id="releaseSummary" style="margin-bottom:12px;"></p>
+      <p class="hint release-summary" id="releaseSummary" style="margin-bottom:12px;"></p>
       <label class="pack-field">
         <span>Release amount *</span>
         <input id="releaseAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 2">
@@ -549,7 +563,7 @@
       <button class="btn-del" onclick="window.closeMenuDishModal && window.closeMenuDishModal()" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
-      <label>
+      <label class="menu-dish-field">
         <span>Dish name</span>
         <input id="menuDishName" type="text" maxlength="80" placeholder="e.g. Rice & chicken curry">
       </label>
@@ -562,9 +576,9 @@
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- Login Fallback + Color Setup -->
+<!-- Login Fallback -->
 <script>
 (function(){
   var PINS = { admin: "1234", staff: "0000" };
@@ -604,8 +618,6 @@
       if (e.key === "Enter") { e.preventDefault(); window.__lockTry(); }
     });
     if (pinEl) pinEl.focus();
-    var savedColor = localStorage.getItem("stockColor") || "gold";
-    document.documentElement.setAttribute("data-color", savedColor);
   });
 })();
 </script>
