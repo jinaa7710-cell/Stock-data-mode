@@ -729,15 +729,11 @@ body[data-role="staff"] .role-badge {
 .menu-dish-field input[type=text] { text-transform: none; letter-spacing: 0; font-size: 14px; }
 
 /* ============================================================
-   HOME SCREEN (menu + roster)
+   HOME SCREEN (menu + roster only)
    ============================================================ */
-.home-hero { margin-bottom: 16px; }
-.home-title { margin: 0 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -0.3px; }
-.home-title span { color: var(--gold); }
-.home-sub { margin: 0; color: var(--text-muted); font-size: 13px; }
-
 .home-grid { display: grid; gap: 15px; grid-template-columns: 1fr; }
 @media (min-width: 820px) { .home-grid { grid-template-columns: 1fr 1fr; } }
+.home-grid-only { margin-top: 4px; }
 
 .home-card {
   background: var(--surface);
@@ -767,7 +763,7 @@ body[data-role="staff"] .role-badge {
 
 .home-roster-list { display: flex; flex-direction: column; gap: 8px; }
 
-/* FIXED: stack label above person so long slot names never squeeze */
+/* Home roster slot: stacked label above person, long names fit */
 .roster-slot {
   display: flex;
   flex-direction: column;
@@ -782,6 +778,7 @@ body[data-role="staff"] .role-badge {
 }
 .roster-slot[data-draggable="true"] { cursor: grab; }
 .roster-slot[data-draggable="true"]:active { cursor: grabbing; }
+.roster-slot.tap-edit { cursor: pointer; }
 .roster-slot.dragging { opacity: .4; }
 .roster-slot.drop-target {
   outline: 2px dashed var(--gold);
@@ -803,11 +800,22 @@ body[data-role="staff"] .role-badge {
   font-size: 15px;
   width: 100%;
   word-break: break-word;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .roster-slot .rs-person.rs-empty {
   color: var(--text-muted);
   font-weight: 400;
   font-style: italic;
+}
+.roster-slot .rs-edit-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--gold);
+  font-weight: 700;
+  opacity: .85;
+  font-style: normal;
 }
 
 /* ============================================================
@@ -843,18 +851,17 @@ body[data-role="staff"] .role-badge {
   background: var(--gold); color: #000; border-color: var(--gold);
 }
 
-/* FIXED: compact native selects on iOS/Android, side-by-side layout */
 .settings-roster-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 12px;
 }
 .settings-roster-row {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 .settings-roster-row select,
@@ -864,30 +871,30 @@ body[data-role="staff"] .role-badge {
   height: 38px;
   min-height: 38px;
   line-height: 1.2;
-  padding: 8px 10px;
+  padding: 8px 8px;
   box-sizing: border-box;
   background: var(--input-bg);
   color: var(--text);
   border: 1px solid var(--input-border);
   border-radius: 8px;
-  font-size: 13px;
   font-family: inherit;
   min-width: 0;
+  text-overflow: ellipsis;
 }
 .settings-roster-row select {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='14' height='14'><path fill='%23888888' d='M7 10l5 5 5-5z'/></svg>");
   background-repeat: no-repeat;
-  background-position: right 8px center;
-  padding-right: 28px;
+  background-position: right 6px center;
+  padding-right: 22px;
 }
 .settings-roster-row select:focus,
 .settings-roster-row input:focus { outline: none; border-color: var(--gold); }
-.settings-roster-row .slot-select   { flex: 1.25 1 0; }
-.settings-roster-row .person-select { flex: 1 1 0; }
-.settings-roster-row .person-other  { flex: 1 1 100%; }
+.settings-roster-row .slot-select   { flex: 1.45 1 0; font-size: 12px; }
+.settings-roster-row .person-select { flex: 0.95 1 0; font-size: 12px; }
+.settings-roster-row .person-other  { flex: 1 1 100%; font-size: 13px; }
 .settings-roster-row .btn-del {
-  flex: 0 0 auto;
-  width: 34px; height: 34px;
+  flex: 0 0 32px;
+  width: 32px; height: 32px;
   align-self: center;
 }
 
@@ -927,8 +934,16 @@ body[data-role="staff"] .role-badge {
 .settings-add-slot button { flex: 0 0 auto; width: auto; }
 
 @media (max-width: 420px) {
-  .settings-roster-row { flex-direction: row; align-items: center; }
-  .settings-roster-row .btn-del { align-self: center; }
+  .settings-add-slot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .settings-add-slot select,
+  .settings-add-slot input,
+  .settings-add-slot button {
+    width: 100%;
+    flex: 1 1 auto;
+  }
 }
 
 /* Slot / person dropdowns (roster) */
@@ -951,9 +966,10 @@ select.s-unit-select:focus { border-color: var(--gold); }
 
 /* ===== Roster history ===== */
 .roster-history-entry {
-  padding: 10px 0;
+  padding: 10px 32px 10px 0;
   border-bottom: 1px solid var(--border);
   font-size: 13px;
+  position: relative;
 }
 .roster-history-entry:last-child { border-bottom: 0; }
 .rhe-head { display: flex; flex-direction: column; gap: 3px; }
@@ -970,6 +986,24 @@ select.s-unit-select:focus { border-color: var(--gold); }
 .rhe-type-swap     { background: rgba(59,130,246,.18); color: #3b82f6; border: 1px solid rgba(59,130,246,.35); }
 .rhe-type-template { background: var(--surface-2);      color: var(--text-muted); border: 1px solid var(--border); }
 [data-theme="light"] .rhe-type-swap { background: rgba(37,99,235,.12); color: #1d4ed8; }
+
+.rhe-delete {
+  position: absolute;
+  top: 10px;
+  right: 0;
+  width: 26px; height: 26px;
+  padding: 0;
+  font-size: 12px; line-height: 1;
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .55;
+}
+.roster-history-entry:hover .rhe-delete { opacity: 1; }
+.rhe-delete:hover { background: var(--del-hover); border-color: var(--del-border); }
+@media (hover: none) { .rhe-delete { opacity: 1; } }
 
 /* ===== Reduced motion ===== */
 @media (prefers-reduced-motion: reduce) {
