@@ -104,6 +104,19 @@ window.setAppColor = function (color) {
    ============================================================ */
 const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const UNITS = ["can","bag","pack","bottle","case","dozen","bundle","piece","kilogram","gram"];
+
+const ROSTER_SLOTS = [
+  "Morning 06:00-10:00",
+  "Morning 07:00-10:00",
+  "Afternoon 11:30-14:30",
+  "Afternoon for Prison 12:00-13:00",
+  "Evening 15:30-18:00",
+  "Night 18:30-21:30",
+  "Night for Prison 19:00-20:00",
+  "OFF"
+];
+const DEFAULT_PEOPLE = ["Shiman", "Asif", "Munira"];
+
 const defaultItems = [
   "Black coffee","YeYe coffee","Coast milk","Cereal","Corn flakes","Chocos","Honey",
   "Peanut butter","Crumpy","Jam","Cream Crackers","Packet juice","Packet milk","Coke",
@@ -127,7 +140,8 @@ let selectedUnit = "pack";
 let stock = {
   days: {}, godown: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
   collectionLog: [], menu: {},
-  roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {}
+  roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {},
+  people: [...DEFAULT_PEOPLE]
 };
 let shipment = [];
 let shipmentMeta = { supplier: "", date: "", notes: "" };
@@ -138,19 +152,16 @@ let cutlerySearch = "", cutleryMonthFilter = "";
 let cutleryEditingId = null;
 let releaseEditingId = null;
 
-/* Menu state */
 let menuDay = todayName;
 let menuEditingId = null;
 let menuEditingMeal = null;
 let menuOpenMeals = new Set();
 
-/* Reports UI state */
 let reportsExpanded = new Set();
 let reportsPeriod = "this-month";
 let reportsMonthFilter = "";
 let reportsSearchFilter = "";
 
-/* Home / roster state */
 let settingsRosterDay = todayName;
 let dragSourceSlotId = null;
 let rosterHistoryFilter = "all";
@@ -163,6 +174,13 @@ function byName(a, b) {
   return String(an).localeCompare(String(bn), undefined, { sensitivity: "base" });
 }
 
+function escapeHTML(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+function escapeAttr(s) { return escapeHTML(s).replace(/`/g, "&#96;"); }
+
 /* ============================================================
    SANITIZE
    ============================================================ */
@@ -171,7 +189,8 @@ function sanitizeStock(parsed) {
     days: {}, godown: [], shipment: [], shipmentMeta: {},
     shipmentHistory: [], pendingRequests: [], cutlery: [], cutleryHistory: [],
     collectionLog: [], menu: {},
-    roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {}
+    roster: {}, rosterDays: {}, rosterHistory: [], homeSettings: {},
+    people: [...DEFAULT_PEOPLE]
   };
   weekdays.forEach(d => (fresh.days[d] = makeEmptyDay()));
 
@@ -315,7 +334,6 @@ function sanitizeStock(parsed) {
         }))
     : [];
 
-  /* MENU */
   const MENU_KEYS = ["breakfast", "lunch", "eveningTea", "dinner"];
   weekdays.forEach(d => { fresh.menu[d] = { breakfast: [], lunch: [], eveningTea: [], dinner: [] }; });
   if (parsed && typeof parsed === "object" && parsed.menu && typeof parsed.menu === "object") {
@@ -334,7 +352,6 @@ function sanitizeStock(parsed) {
     });
   }
 
-  /* ROSTER — weekly template */
   weekdays.forEach(d => {
     const r = parsed?.roster?.[d];
     const slots = Array.isArray(r?.slots) ? r.slots : [];
@@ -349,7 +366,6 @@ function sanitizeStock(parsed) {
     };
   });
 
-  /* ROSTER DAYS — per-date overrides (key = "YYYY-MM-DD") */
   fresh.rosterDays = {};
   if (parsed?.rosterDays && typeof parsed.rosterDays === "object") {
     Object.keys(parsed.rosterDays).forEach(dateKey => {
@@ -368,7 +384,6 @@ function sanitizeStock(parsed) {
     });
   }
 
-  /* ROSTER HISTORY — append-only */
   fresh.rosterHistory = Array.isArray(parsed?.rosterHistory)
     ? parsed.rosterHistory
         .filter(h => h && typeof h.id === "string" && typeof h.type === "string")
@@ -398,7 +413,21 @@ function sanitizeStock(parsed) {
           };
         }).slice(0, 2000) : [];
 
-  /* HOME SETTINGS */
+  if (Array.isArray(parsed?.people)) {
+    const seen = new Set();
+    const cleaned = [];
+    parsed.people.forEach(p => {
+      if (typeof p !== "string") return;
+      const v = p.trim().slice(0, 60);
+      if (!v) return;
+      const k = nameKey(v);
+      if (seen.has(k)) return;
+      seen.add(k); cleaned.push(v);
+    });
+    DEFAULT_PEOPLE.forEach(p => { if (!seen.has(nameKey(p))) cleaned.push(p); });
+    fresh.people = cleaned;
+  }
+
   const hs = parsed?.homeSettings && typeof parsed.homeSettings === "object" ? parsed.homeSettings : {};
   fresh.homeSettings = {
     showMenu: hs.showMenu !== false,
@@ -527,7 +556,7 @@ function isLowStock(g) {
 }
 
 /* ============================================================
-   COLLECTION LOG (append-only)
+   COLLECTION LOG
    ============================================================ */
 function logCollection(item, dayName) {
   if (!item) return;
@@ -1100,11 +1129,11 @@ function renderGodown() {
 
   if (stock.godown.length === 0) {
     wrap.innerHTML = `<div class="empty">No godown items yet. Add one above.</div>`;
-    renderUnitPicker(); return;
+    renderUnitPicker(); populatePackUnitSelect(); return;
   }
   if (visible.length === 0) {
     wrap.innerHTML = `<div class="empty">No items match "<strong>${escapeHTML(godownFilter)}</strong>".</div>`;
-    renderUnitPicker(); return;
+    renderUnitPicker(); populatePackUnitSelect(); return;
   }
 
   visible.sort((a, b) => {
@@ -1155,6 +1184,17 @@ function renderGodown() {
   wrap.querySelectorAll("[data-delgodown]").forEach(b => b.addEventListener("click", () => deleteGodownItem(Number(b.dataset.delgodown))));
 
   renderUnitPicker();
+  populatePackUnitSelect();
+}
+
+function populatePackUnitSelect() {
+  const sel = document.getElementById("godownPackUnit");
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = `<option value="">— none —</option>` +
+    UNITS.filter(u => u !== selectedUnit).map(u =>
+      `<option value="${escapeAttr(u)}" ${current === u ? "selected" : ""}>${escapeHTML(u)}</option>`
+    ).join("");
 }
 
 window.onGodownSearch = function (value) {
@@ -1178,7 +1218,7 @@ function renderUnitPicker() {
   wrap.innerHTML = UNITS.map(u => `<button class="${u === selectedUnit ? "active" : ""}" data-unit="${escapeAttr(u)}">${u}</button>`).join("");
   wrap.querySelectorAll("[data-unit]").forEach(b => b.addEventListener("click", () => pickUnit(b.dataset.unit)));
 }
-window.pickUnit = function (u) { selectedUnit = u; renderUnitPicker(); };
+window.pickUnit = function (u) { selectedUnit = u; renderUnitPicker(); populatePackUnitSelect(); };
 
 window.onGodownPackUnitChange = function () {
   const unitSel = document.getElementById("godownPackUnit");
@@ -2101,7 +2141,7 @@ window.deleteFilteredCutleryHistory = function () {
 function renderCutlery() { renderCutleryRegistered(); renderCutleryAudit(); window.renderCutleryHistory(); }
 
 /* ============================================================
-   FOOD MENU — Accordion
+   FOOD MENU
    ============================================================ */
 const MENU_MEALS = [
   { key: "breakfast",  label: "Breakfast"  },
@@ -2273,12 +2313,29 @@ window.deleteMenuDish = function (mealKey, id) {
    ============================================================ */
 function ensureRosterShape() {
   if (!stock.roster || typeof stock.roster !== "object") stock.roster = {};
+  let seeded = false;
   weekdays.forEach(d => {
-    if (!stock.roster[d] || !Array.isArray(stock.roster[d].slots)) stock.roster[d] = { slots: [] };
+    if (!stock.roster[d] || !Array.isArray(stock.roster[d].slots)) {
+      stock.roster[d] = { slots: [] };
+    }
+    if (stock.roster[d].slots.length === 0) {
+      stock.roster[d].slots = ROSTER_SLOTS.map(label => ({
+        id: uid(), label, person: ""
+      }));
+      seeded = true;
+    }
   });
+  if (!Array.isArray(stock.people) || stock.people.length === 0) {
+    stock.people = [...DEFAULT_PEOPLE];
+  } else {
+    DEFAULT_PEOPLE.forEach(p => {
+      if (!stock.people.some(x => nameKey(x) === nameKey(p))) stock.people.push(p);
+    });
+  }
   if (!stock.rosterDays || typeof stock.rosterDays !== "object") stock.rosterDays = {};
   if (!Array.isArray(stock.rosterHistory)) stock.rosterHistory = [];
   if (!stock.homeSettings) stock.homeSettings = { showMenu: true, showRoster: true, allowStaffSwap: true };
+  if (seeded) save();
 }
 
 function templateSlots(day) {
@@ -2320,7 +2377,6 @@ window.renderHome = function () {
   if (label) label.textContent = today;
   if (sub) sub.textContent = now.toLocaleDateString(undefined, { day: "2-digit", month: "long", year: "numeric" });
 
-  /* Menu card */
   const menuCard = document.getElementById("homeMenuCard");
   if (menuCard) menuCard.style.display = stock.homeSettings.showMenu ? "" : "none";
   const menuBadge = document.getElementById("homeMenuDayBadge");
@@ -2340,7 +2396,6 @@ window.renderHome = function () {
     }).join("");
   }
 
-  /* Roster card */
   const rosterCard = document.getElementById("homeRosterCard");
   if (rosterCard) rosterCard.style.display = stock.homeSettings.showRoster ? "" : "none";
   const rosterBadge = document.getElementById("homeRosterDayBadge");
@@ -2356,7 +2411,6 @@ window.renderHome = function () {
   }
   const rosterList = document.getElementById("homeRosterList");
   if (rosterList && stock.homeSettings.showRoster) {
-    /* Show override if it exists; else show template (without creating override). */
     const slots = stock.rosterDays[todayKey]
       ? stock.rosterDays[todayKey].slots
       : templateSlots(today);
@@ -2408,12 +2462,9 @@ function swapRosterSlots(idA, idB) {
   const now = new Date();
   const todayKey = dateKey(now);
   const today = weekdayOfDate(now);
-
   const isOverride = !!stock.rosterDays[todayKey];
 
   if (!isOverride) {
-    /* Create override from template. The ids on screen are template ids,
-       so locate by index in the template and apply to the freshly cloned override. */
     const tpl = templateSlots(today);
     const idxA = tpl.findIndex(s => s.id === idA);
     const idxB = tpl.findIndex(s => s.id === idB);
@@ -2434,7 +2485,6 @@ function swapRosterSlots(idA, idB) {
     return;
   }
 
-  /* Override exists — swap by id directly. */
   const slots = stock.rosterDays[todayKey].slots;
   const a = slots.find(s => s.id === idA);
   const b = slots.find(s => s.id === idB);
@@ -2450,7 +2500,6 @@ function swapRosterSlots(idA, idB) {
   window.toast(`Swapped ${a.label} ↔ ${b.label} (today only)`);
 }
 
-/* ---- Settings: home toggles ---- */
 window.saveHomeSettings = function () {
   if (!requireAdmin("Home settings")) return;
   ensureRosterShape();
@@ -2467,11 +2516,34 @@ window.saveHomeSettings = function () {
   window.toast("Home settings saved");
 };
 
-/* ---- Settings: roster template editor ---- */
 window.changeSettingsRosterDay = function (day) {
   settingsRosterDay = day;
   renderSettings();
 };
+
+function buildSlotOptions(currentLabel) {
+  const opts = ROSTER_SLOTS.map(l =>
+    `<option value="${escapeAttr(l)}" ${l === currentLabel ? "selected" : ""}>${escapeHTML(l)}</option>`
+  ).join("");
+  if (currentLabel && !ROSTER_SLOTS.includes(currentLabel)) {
+    return `<option value="${escapeAttr(currentLabel)}" selected>${escapeHTML(currentLabel)} (legacy)</option>` + opts;
+  }
+  return opts;
+}
+
+function buildPersonOptions(currentPerson, includeEmpty) {
+  const people = stock.people || DEFAULT_PEOPLE;
+  let opts = includeEmpty ? `<option value="">— unassigned —</option>` : "";
+  opts += people.map(p =>
+    `<option value="${escapeAttr(p)}" ${p === currentPerson ? "selected" : ""}>${escapeHTML(p)}</option>`
+  ).join("");
+  const isOther = currentPerson && !people.includes(currentPerson);
+  opts += `<option value="__other__" ${isOther ? "selected" : ""}>Other…</option>`;
+  if (isOther) {
+    opts = `<option value="${escapeAttr(currentPerson)}" selected>${escapeHTML(currentPerson)} (custom)</option>` + opts;
+  }
+  return opts;
+}
 
 function renderSettings() {
   if (currentRole !== "admin") return;
@@ -2498,26 +2570,87 @@ function renderSettings() {
       list.innerHTML = `<div class="empty">No template slots for ${settingsRosterDay} yet.</div>`;
     } else {
       list.innerHTML = slots.map(sl => `
-        <div class="settings-roster-row">
-          <input type="text" value="${escapeAttr(sl.label)}" placeholder="Slot name" maxlength="40"
-                 onchange="window.updateRosterSlot('${escapeAttr(sl.id)}','label',this.value)">
-          <input type="text" value="${escapeAttr(sl.person)}" placeholder="Person" maxlength="60"
+        <div class="settings-roster-row" data-slotid="${escapeAttr(sl.id)}">
+          <select class="slot-select" onchange="window.updateRosterSlot('${escapeAttr(sl.id)}','label',this.value)">
+            ${buildSlotOptions(sl.label)}
+          </select>
+          <select class="person-select" onchange="window.onRosterPersonChange('${escapeAttr(sl.id)}',this.value)">
+            ${buildPersonOptions(sl.person, false)}
+          </select>
+          <input class="person-other hidden" type="text" placeholder="New person name" maxlength="60"
                  onchange="window.updateRosterSlot('${escapeAttr(sl.id)}','person',this.value)">
           <button class="btn-del" title="Delete slot" onclick="window.deleteRosterSlot('${escapeAttr(sl.id)}')">✕</button>
         </div>`).join("");
     }
   }
 
+  populateNewSlotDropdowns();
   renderRosterHistory();
 }
+
+function populateNewSlotDropdowns() {
+  const slotSel = document.getElementById("newSlotLabel");
+  if (slotSel) {
+    slotSel.innerHTML = ROSTER_SLOTS.map(l =>
+      `<option value="${escapeAttr(l)}">${escapeHTML(l)}</option>`
+    ).join("");
+  }
+  const personSel = document.getElementById("newSlotPersonSelect");
+  if (personSel) {
+    const current = personSel.value;
+    personSel.innerHTML = buildPersonOptions(current, true);
+  }
+  const otherInput = document.getElementById("newSlotPersonOther");
+  if (otherInput) otherInput.classList.add("hidden");
+}
+
+window.onNewSlotPersonChange = function () {
+  const sel = document.getElementById("newSlotPersonSelect");
+  const other = document.getElementById("newSlotPersonOther");
+  if (!sel || !other) return;
+  if (sel.value === "__other__") {
+    other.classList.remove("hidden");
+    other.focus();
+  } else {
+    other.classList.add("hidden");
+    other.value = "";
+  }
+};
+
+window.onRosterPersonChange = function (slotId, value) {
+  const row = document.querySelector(`.settings-roster-row[data-slotid="${CSS.escape(slotId)}"]`);
+  if (!row) return;
+  const other = row.querySelector(".person-other");
+  if (!other) return;
+  if (value === "__other__") {
+    other.classList.remove("hidden");
+    other.focus();
+  } else if (value === "") {
+    other.classList.add("hidden");
+    other.value = "";
+    window.updateRosterSlot(slotId, "person", "");
+  } else {
+    other.classList.add("hidden");
+    other.value = "";
+    window.updateRosterSlot(slotId, "person", value);
+  }
+};
 
 window.updateRosterSlot = function (id, field, value) {
   if (!requireAdmin("Roster edit")) return;
   const slots = templateSlots(settingsRosterDay);
   const sl = slots.find(s => s.id === id);
   if (!sl) return;
-  if (field === "label") sl.label = String(value || "").trim().slice(0, 40) || "Slot";
-  else if (field === "person") sl.person = String(value || "").trim().slice(0, 60);
+  if (field === "label") {
+    sl.label = String(value || "").trim().slice(0, 40) || "Slot";
+  } else if (field === "person") {
+    const v = String(value || "").trim().slice(0, 60);
+    if (v === "__other__") return;
+    sl.person = v;
+    if (v && !(stock.people || []).some(p => nameKey(p) === nameKey(v))) {
+      stock.people = [...(stock.people || []), v];
+    }
+  }
   logRosterHistory({
     type: "edit", weekday: settingsRosterDay,
     label: sl.label, person: sl.person, note: `field:${field}`
@@ -2531,91 +2664,89 @@ window.addRosterSlot = function () {
   if (!requireAdmin("Roster edit")) return;
   ensureRosterShape();
   const labelEl = document.getElementById("newSlotLabel");
-  const personEl = document.getElementById("newSlotPerson");
-  const label = labelEl.value.trim();
-  const person = personEl.value.trim();
-  if (!label) { window.toast("Enter a slot name"); return; }
+  const personSel = document.getElementById("newSlotPersonSelect");
+  const otherInput = document.getElementById("newSlotPersonOther");
+  const label = labelEl.value;
+  let person = personSel ? personSel.value : "";
+  if (person === "__other__") {
+    person = otherInput ? otherInput.value.trim().slice(0, 60) : "";
+    if (!person) { window.toast("Enter the new person's name"); if (otherInput) otherInput.focus(); return; }
+  }
+  if (!label) { window.toast("Select a slot"); return; }
   const slots = templateSlots(settingsRosterDay);
   if (slots.some(s => nameKey(s.label) === nameKey(label))) {
     window.toast(`"${label}" already exists for ${settingsRosterDay}`);
     return;
   }
-  slots.push({ id: uid(), label: label.slice(0, 40), person: person.slice(0, 60) });
-  labelEl.value = ""; personEl.value = "";
+  slots.push({ id: uid(), label: label.slice(0, 40), person });
+  if (person && !(stock.people || []).some(p => nameKey(p) === nameKey(person))) {
+    stock.people = [...(stock.people || []), person];
+  }
+  if (otherInput) { otherInput.value = ""; otherInput.classList.add("hidden"); }
   logRosterHistory({
     type: "add", weekday: settingsRosterDay,
-    label: label.slice(0, 40), person: person.slice(0, 60)
+    label: label.slice(0, 40), person
   });
   save();
-  renderSettings();
   window.renderHome();
-  window.toast(`Added "${label}" to ${settingsRosterDay}`);
+  renderSettings();
+  window.toast(`Slot "${label}" added${person ? ` → ${person}` : ""}`);
 };
 
 window.deleteRosterSlot = function (id) {
   if (!requireAdmin("Roster edit")) return;
+  ensureRosterShape();
   const slots = templateSlots(settingsRosterDay);
   const sl = slots.find(s => s.id === id);
   if (!sl) return;
-  if (!confirm(`Delete slot "${sl.label}"${sl.person ? ` (currently: ${sl.person})` : ""} from ${settingsRosterDay}?`)) return;
+  if (!confirm(`Delete slot "${sl.label}"${sl.person ? ` (${sl.person})` : ""} from ${settingsRosterDay}?`)) return;
   stock.roster[settingsRosterDay].slots = slots.filter(s => s.id !== id);
   logRosterHistory({
     type: "delete", weekday: settingsRosterDay,
     label: sl.label, person: sl.person
   });
   save();
-  renderSettings();
   window.renderHome();
-  window.toast(`Deleted "${sl.label}"`);
+  renderSettings();
+  window.toast(`Slot "${sl.label}" deleted`);
 };
 
-/* ---- Roster history viewer ---- */
-window.onRosterHistoryFilterChange = function (v) {
-  rosterHistoryFilter = v || "all";
+window.onRosterHistoryFilterChange = function (value) {
+  rosterHistoryFilter = ["all","swap","template"].includes(value) ? value : "all";
   renderRosterHistory();
 };
 
-function rosterHistoryEntryLabel(h) {
-  if (h.type === "swap") {
-    return `${h.fromLabel}: ${h.fromPerson || "—"} ↔ ${h.toLabel}: ${h.toPerson || "—"}`;
-  }
-  if (h.type === "add") return `Added "${h.label}"${h.person ? ` → ${h.person}` : ""}`;
-  if (h.type === "edit") return `Edited "${h.label}"${h.person ? ` → ${h.person}` : ""}`;
-  if (h.type === "delete") return `Deleted "${h.label}"${h.person ? ` (was ${h.person})` : ""}`;
-  return h.type;
-}
-
 function renderRosterHistory() {
   if (currentRole !== "admin") return;
-  const wrap = document.getElementById("rosterHistoryList");
-  const badge = document.getElementById("rosterHistoryBadge");
-  if (!wrap) return;
-
   ensureRosterShape();
-  let list = stock.rosterHistory;
-  if (rosterHistoryFilter === "swap") list = list.filter(h => h.type === "swap");
-  else if (rosterHistoryFilter === "template") list = list.filter(h => h.type !== "swap");
+  const list = document.getElementById("rosterHistoryList");
+  const badge = document.getElementById("rosterHistoryBadge");
+  if (!list) return;
 
-  if (badge) badge.textContent = String(list.length);
+  let entries = stock.rosterHistory;
+  if (rosterHistoryFilter === "swap") entries = entries.filter(e => e.type === "swap");
+  else if (rosterHistoryFilter === "template") entries = entries.filter(e => e.type !== "swap");
 
-  if (list.length === 0) {
-    wrap.innerHTML = `<div class="empty">No roster history yet.</div>`;
-    return;
-  }
+  if (badge) badge.textContent = String(entries.length);
+  if (entries.length === 0) { list.innerHTML = `<div class="empty">No roster history yet.</div>`; return; }
 
-  wrap.innerHTML = list.map(h => {
-    const when = new Date(h.at).toLocaleString(undefined, {
-      day: "2-digit", month: "short", year: "numeric",
-      hour: "2-digit", minute: "2-digit"
-    });
-    const scope = h.type === "swap"
-      ? `${h.weekday} · ${h.dateKey}`
-      : `Template · ${h.weekday}`;
-    const badgeType = h.type === "swap" ? "swap" : "template";
+  list.innerHTML = entries.map(e => {
+    const when = new Date(e.at).toLocaleString();
+    const isSwap = e.type === "swap";
+    const typeLabel = e.type;
+    const typeClass = isSwap ? "rhe-type-swap" : "rhe-type-template";
+    let title, sub;
+    if (isSwap) {
+      title = `${e.fromLabel}: ${e.fromPerson || "—"} ↔ ${e.toLabel}: ${e.toPerson || "—"}`;
+      sub = `${e.weekday} (${e.dateKey})`;
+    } else {
+      title = `${e.label}: ${e.person || "—"} (${e.type})`;
+      sub = e.weekday || "";
+    }
     return `<div class="roster-history-entry">
       <div class="rhe-head">
-        <span class="rhe-title"><span class="rhe-type rhe-type-${badgeType}">${h.type}</span> ${escapeHTML(rosterHistoryEntryLabel(h))}</span>
-        <span class="rhe-when">${escapeHTML(scope)} · ${escapeHTML(when)} · by ${escapeHTML(h.by)}</span>
+        <span class="rhe-title"><span class="rhe-type ${typeClass}">${typeLabel}</span>${escapeHTML(title)}</span>
+        <span class="rhe-when">${escapeHTML(when)} · ${escapeHTML(sub)} · by ${e.by}</span>
       </div>
     </div>`;
   }).join("");
@@ -2624,255 +2755,225 @@ function renderRosterHistory() {
 /* ============================================================
    REPORTS
    ============================================================ */
-function getWeekRange(offset) {
-  const now = new Date();
-  const dow = (now.getDay() + 6) % 7;
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - dow + offset * 7);
-  monday.setHours(0, 0, 0, 0);
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  sunday.setHours(23, 59, 59, 999);
-  return { start: monday, end: sunday };
+function reportMonthOptions() {
+  const months = new Set();
+  stock.collectionLog.forEach(e => {
+    const d = new Date(e.at);
+    if (isNaN(d)) return;
+    months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  });
+  return [...months].sort().reverse();
 }
-
-function getMonthRange(offset) {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0, 23, 59, 59, 999);
-  return { start, end };
+function monthLabelFromKey(k) {
+  const [y, m] = k.split("-");
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  return d.toLocaleString(undefined, { month: "long", year: "numeric" });
 }
-
-function getReportsRange() {
-  switch (reportsPeriod) {
-    case "this-week":  return getWeekRange(0);
-    case "last-week":  return getWeekRange(-1);
-    case "this-month": return getMonthRange(0);
-    case "last-month": return getMonthRange(-1);
-    case "custom-month": {
-      if (!reportsMonthFilter) return getMonthRange(0);
-      const [y, m] = reportsMonthFilter.split("-").map(Number);
-      return { start: new Date(y, m - 1, 1), end: new Date(y, m, 0, 23, 59, 59, 999) };
-    }
-    default: return getMonthRange(0);
+function startOfWeek(d) {
+  const x = new Date(d);
+  const day = (x.getDay() + 6) % 7;
+  x.setDate(x.getDate() - day);
+  x.setHours(0,0,0,0);
+  return x;
+}
+function reportPeriodRange() {
+  const now = new Date();
+  if (reportsPeriod === "this-week") {
+    const s = startOfWeek(now);
+    const e = new Date(s); e.setDate(e.getDate() + 7);
+    return { from: s, to: e };
   }
+  if (reportsPeriod === "last-week") {
+    const e = startOfWeek(now);
+    const s = new Date(e); s.setDate(s.getDate() - 7);
+    return { from: s, to: e };
+  }
+  if (reportsPeriod === "this-month") {
+    const s = new Date(now.getFullYear(), now.getMonth(), 1);
+    const e = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return { from: s, to: e };
+  }
+  if (reportsPeriod === "last-month") {
+    const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const e = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { from: s, to: e };
+  }
+  if (reportsPeriod === "custom-month" && reportsMonthFilter) {
+    const [y, m] = reportsMonthFilter.split("-");
+    const s = new Date(Number(y), Number(m) - 1, 1);
+    const e = new Date(Number(y), Number(m), 1);
+    return { from: s, to: e };
+  }
+  return { from: new Date(0), to: new Date(8640000000000000) };
 }
+
+window.onReportsPeriodChange = function (value) {
+  reportsPeriod = value;
+  const wrap = document.getElementById("reportsMonthWrap");
+  if (wrap) wrap.style.display = value === "custom-month" ? "" : "none";
+  renderReports();
+};
+window.onReportsMonthChange = function (value) { reportsMonthFilter = value; renderReports(); };
+window.onReportsSearch = function (value) { reportsSearchFilter = String(value || "").trim(); renderReports(); };
+window.clearReportsSearch = function () {
+  reportsSearchFilter = "";
+  const el = document.getElementById("reportsSearch");
+  if (el) el.value = "";
+  renderReports();
+};
 
 function renderReports() {
   if (currentRole !== "admin") return;
-  const wrap = document.getElementById("reportsList");
+  const list = document.getElementById("reportsList");
   const badge = document.getElementById("reportsBadge");
   const monthWrap = document.getElementById("reportsMonthWrap");
   const monthSel = document.getElementById("reportsMonth");
-  if (!wrap) return;
+  if (!list) return;
 
   if (monthWrap) monthWrap.style.display = reportsPeriod === "custom-month" ? "" : "none";
-
   if (monthSel) {
-    const months = new Set();
-    (stock.collectionLog || []).forEach(e => {
-      const d = new Date(e.at);
-      if (!isNaN(d)) months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
-    });
-    const sorted = [...months].sort().reverse();
-    const current = reportsMonthFilter || (sorted[0] || "");
-    if (!reportsMonthFilter && sorted.length) reportsMonthFilter = current;
-    monthSel.innerHTML = sorted.length
-      ? sorted.map(k => {
-          const [y, m] = k.split("-").map(Number);
-          const label = new Date(y, m - 1, 1).toLocaleString(undefined, { month: "long", year: "numeric" });
-          return `<option value="${k}" ${current === k ? "selected" : ""}>${label}</option>`;
-        }).join("")
-      : `<option value="">(no data yet)</option>`;
+    const opts = reportMonthOptions();
+    const cur = reportsMonthFilter;
+    monthSel.innerHTML = `<option value="">Pick a month…</option>` +
+      opts.map(k => `<option value="${k}" ${cur === k ? "selected" : ""}>${escapeHTML(monthLabelFromKey(k))}</option>`).join("");
+    if (cur && !opts.includes(cur)) { reportsMonthFilter = ""; monthSel.value = ""; }
   }
 
-  const { start, end } = getReportsRange();
+  const { from, to } = reportPeriodRange();
   const filter = reportsSearchFilter.toLowerCase();
-
-  const inRange = (stock.collectionLog || []).filter(e => {
+  const inRange = stock.collectionLog.filter(e => {
     const d = new Date(e.at);
-    return !isNaN(d) && d >= start && d <= end;
+    return d >= from && d < to;
   });
+  const filtered = filter ? inRange.filter(e => e.itemName.toLowerCase().includes(filter)) : inRange;
 
-  const filtered = filter
-    ? inRange.filter(e => e.itemName.toLowerCase().includes(filter))
-    : inRange;
+  if (badge) badge.textContent = String(filtered.length);
 
-  const groups = new Map();
-  filtered.forEach(e => {
-    const key = `${nameKey(e.itemName)}||${e.unit}`;
-    if (!groups.has(key)) groups.set(key, { key, itemName: e.itemName, unit: e.unit, qty: 0, entries: [] });
-    const g = groups.get(key);
-    g.qty += e.qty;
-    g.entries.push(e);
-  });
-
-  const rows = [...groups.values()].sort((a, b) => byName(a.itemName, b.itemName));
-  if (badge) badge.textContent = String(rows.length);
-
-  if (rows.length === 0) {
-    const rangeLabel = `${start.toLocaleDateString()} – ${end.toLocaleDateString()}`;
-    wrap.innerHTML = `<div class="report-empty">No collected items in ${escapeHTML(rangeLabel)}${filter ? ` matching "${escapeHTML(reportsSearchFilter)}"` : ""}.</div>`;
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="report-empty">No collections in this period.</div>`;
     return;
   }
 
-  const totalItems = rows.length;
-  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
-  const summary = `<div class="report-summary">
-    <span class="rs-pill"><strong>${totalItems}</strong> item${totalItems === 1 ? "" : "s"}</span>
-    <span class="rs-pill"><strong>${totalQty}</strong> total qty</span>
-    <span class="rs-pill">${escapeHTML(start.toLocaleDateString())} – ${escapeHTML(end.toLocaleDateString())}</span>
-  </div>`;
+  const groups = new Map();
+  filtered.forEach(e => {
+    const k = nameKey(e.itemName);
+    if (!groups.has(k)) groups.set(k, { name: e.itemName, entries: [] });
+    groups.get(k).entries.push(e);
+  });
 
-  const groupHTML = rows.map(g => {
-    const isOpen = reportsExpanded.has(g.key);
-    const entriesSorted = [...g.entries].sort((a, b) => new Date(b.at) - new Date(a.at));
-    const entriesHTML = entriesSorted.map(e => {
-      const d = new Date(e.at);
-      const when = d.toLocaleString(undefined, {
-        day: "2-digit", month: "short", year: "numeric",
-        hour: "2-digit", minute: "2-digit"
-      });
-      return `<div class="report-entry">
-        <span class="e-when">${escapeHTML(when)}${e.day ? ` · ${escapeHTML(e.day)}` : ""}</span>
-        <span class="e-qty">${e.qty}</span>
-        <span class="e-unit">${escapeHTML(e.unit)}</span>
-        <button class="e-del" data-delreport="${escapeAttr(e.id)}" title="Delete this entry" aria-label="Delete this entry">✕</button>
-      </div>`;
-    }).join("");
-    return `<div class="report-group ${isOpen ? "open" : ""}" data-group="${escapeAttr(g.key)}">
-      <div class="report-row" data-grouptoggle="${escapeAttr(g.key)}">
-        <span class="r-chev">▶</span>
-        <span class="r-name">${escapeHTML(g.itemName)}</span>
-        <span class="r-qty">${g.qty}</span>
-        <span class="r-unit">${escapeHTML(g.unit)}</span>
+  const groupList = [...groups.values()].sort((a, b) => byName(a.name, b.name));
+
+  list.innerHTML = groupList.map(g => {
+    const isOpen = reportsExpanded.has(nameKey(g.name));
+    const totalsByUnit = {};
+    g.entries.forEach(e => {
+      const u = e.baseUnit || e.unit || "piece";
+      totalsByUnit[u] = (totalsByUnit[u] || 0) + (e.baseQty || e.qty || 0);
+    });
+    const totalStr = Object.entries(totalsByUnit).map(([u, n]) => `${n} ${u}`).join(" + ");
+
+    const entriesHTML = g.entries
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .map(e => {
+        const when = new Date(e.at).toLocaleString();
+        return `<div class="report-entry">
+          <span class="e-when">${escapeHTML(when)} · ${escapeHTML(e.day || "")}</span>
+          <span class="e-qty">${e.qty}</span>
+          <span class="e-unit">${escapeHTML(e.unit || "")}</span>
+          <button class="e-del" title="Delete entry" data-delrep="${escapeAttr(e.id)}">✕</button>
+        </div>`;
+      }).join("");
+
+    return `<div class="report-group ${isOpen ? "open" : ""}" data-repgroup="${escapeAttr(g.name)}">
+      <div class="report-row" data-reptoggle="${escapeAttr(g.name)}">
+        <span class="r-chev">▸</span>
+        <span class="r-name">${escapeHTML(g.name)}</span>
+        <span class="r-qty">${escapeHTML(totalStr)}</span>
+        <span class="r-unit">${g.entries.length} collect${g.entries.length === 1 ? "" : "s"}</span>
       </div>
       <div class="report-entries">${entriesHTML}</div>
     </div>`;
   }).join("");
 
-  wrap.innerHTML = summary + groupHTML;
-
-  wrap.querySelectorAll("[data-grouptoggle]").forEach(row => {
+  list.querySelectorAll("[data-reptoggle]").forEach(row => {
     row.addEventListener("click", () => {
-      const key = row.dataset.grouptoggle;
+      const key = nameKey(row.dataset.reptoggle);
       if (reportsExpanded.has(key)) reportsExpanded.delete(key);
       else reportsExpanded.add(key);
       renderReports();
     });
   });
-  wrap.querySelectorAll("[data-delreport]").forEach(btn => {
+  list.querySelectorAll("[data-delrep]").forEach(btn => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      removeReportEntry(btn.dataset.delreport);
+      deleteReportEntry(btn.dataset.delrep);
     });
   });
 }
 
-window.onReportsPeriodChange = function (v) { reportsPeriod = v; renderReports(); };
-window.onReportsMonthChange = function (v) { reportsMonthFilter = v; renderReports(); };
-window.onReportsSearch = function (v) {
-  reportsSearchFilter = String(v || "").trim();
-  const clearBtn = document.getElementById("reportsSearchClear");
-  if (clearBtn) clearBtn.classList.toggle("hidden", reportsSearchFilter === "");
-  renderReports();
-};
-window.clearReportsSearch = function () {
-  reportsSearchFilter = "";
-  const input = document.getElementById("reportsSearch");
-  if (input) { input.value = ""; input.focus(); }
-  const clearBtn = document.getElementById("reportsSearchClear");
-  if (clearBtn) clearBtn.classList.add("hidden");
-  renderReports();
-};
-
-window.removeReportEntry = function (id) {
+window.deleteReportEntry = function (id) {
   if (!requireAdmin("Delete report entry")) return;
   const entry = stock.collectionLog.find(e => e.id === id);
   if (!entry) return;
-  const d = new Date(entry.at);
-  const when = d.toLocaleString();
-  if (!confirm(`Delete this report entry?\n\n${entry.itemName} · ${entry.qty} ${entry.unit}${entry.day ? ` · ${entry.day}` : ""}\n${when}\n\n(Godown stock will NOT be refunded.)`)) return;
+  if (!confirm(`Delete this collection entry?\n\n${entry.itemName} · ${entry.qty} ${entry.unit}\n${new Date(entry.at).toLocaleString()}\n\nGodown stock will NOT be restored.`)) return;
   stock.collectionLog = stock.collectionLog.filter(e => e.id !== id);
   save();
   renderReports();
-  window.toast("Report entry deleted");
+  window.toast("Collection entry deleted");
 };
 
 /* ============================================================
-   COLOR PICKER WIRING
-   ============================================================ */
-document.addEventListener("DOMContentLoaded", () => {
-  window.setAppColor(currentColor);
-  document.querySelectorAll(".color-swatch").forEach(swatch => {
-    swatch.addEventListener("click", () => {
-      window.setAppColor(swatch.dataset.color);
-    });
-  });
-});
-
-/* ============================================================
-   UTIL
-   ============================================================ */
-function escapeHTML(str) { return String(str).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-function escapeAttr(str) { return escapeHTML(str).replace(/`/g, "&#96;"); }
-
-function populatePackUnitSelects() {
-  const opts = `<option value="">— none —</option>` + UNITS.map(u => `<option value="${u}">${u}</option>`).join("");
-  const el = document.getElementById("godownPackUnit");
-  if (el) el.innerHTML = opts;
-}
-
-/* ============================================================
-   RENDER ALL
+   TOP-LEVEL RENDER
    ============================================================ */
 window.render = function () {
-  try { renderDays(); } catch (e) { console.error("renderDays:", e); }
-  try { renderCatalog(); } catch (e) { console.error("renderCatalog:", e); }
-  try { renderUpdate(); } catch (e) { console.error("renderUpdate:", e); }
-  try { renderGodown(); } catch (e) { console.error("renderGodown:", e); }
-  try { renderShipment(); } catch (e) { console.error("renderShipment:", e); }
-  try { renderHistory(); } catch (e) { console.error("renderHistory:", e); }
-  try { renderAlerts(); } catch (e) { console.error("renderAlerts:", e); }
-  try { renderCutlery(); } catch (e) { console.error("renderCutlery:", e); }
-  try { renderMenu(); } catch (e) { console.error("renderMenu:", e); }
-  try { renderReports(); } catch (e) { console.error("renderReports:", e); }
-  try { renderSettings(); } catch (e) { console.error("renderSettings:", e); }
-  try { renderRosterHistory(); } catch (e) { console.error("renderRosterHistory:", e); }
-  try { window.renderHome(); } catch (e) { console.error("renderHome:", e); }
+  renderDays();
+  renderCatalog();
+  renderUpdate();
+  renderGodown();
+  renderAlerts();
+  renderShipment();
+  renderHistory();
+  renderCutlery();
+  renderMenu();
+  renderHome();
+  renderSettings();
+  renderReports();
+  if (currentRole === "admin") {
+    document.querySelectorAll(".admin-only").forEach(el => el.classList.remove("hidden"));
+  }
 };
-function render() { window.render(); }
 
 /* ============================================================
-   INIT
+   BOOTSTRAP
    ============================================================ */
-applyTheme(currentTheme);
-populatePackUnitSelects();
+function wireStaticHandlers() {
+  document.querySelectorAll(".color-swatch").forEach(sw => {
+    sw.addEventListener("click", () => window.setAppColor(sw.dataset.color));
+  });
+  applyTheme(currentTheme);
+  window.setAppColor(currentColor);
 
-(async () => {
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      ["historyModal","cutleryModal","releaseModal","menuDishModal"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains("hidden")) el.classList.add("hidden");
+      });
+    }
+  });
+}
+
+(async function boot() {
   try {
+    wireStaticHandlers();
     await loadStockFromFirebase();
+    ensureRosterShape();
+    ensureMenuShape();
+    window.render();
+    syncCatalogFromGodown();
+    renderCatalog();
   } catch (e) {
-    console.error("Load crashed:", e);
+    console.error("Boot failed:", e);
+    window.toast("Failed to initialise app");
   }
-  try { window.setRole(null); } catch (e) { console.error("setRole failed:", e); }
-  const pinEl = document.getElementById("pinInput");
-  if (pinEl) pinEl.focus();
-  try { window.render(); } catch (e) { console.error("Initial render failed:", e); }
-
-  try {
-    onSnapshot(DOC_REF, (snap) => {
-      if (!snap.exists()) return;
-      const incoming = sanitizeStock(snap.data());
-      const incomingBundle = { ...incoming, shipment: incoming.shipment || [], shipmentMeta: incoming.shipmentMeta || {}, shipmentHistory: incoming.shipmentHistory || [] };
-      const currentBundle = { ...stock, shipment, shipmentMeta, shipmentHistory };
-      if (JSON.stringify(incomingBundle) !== JSON.stringify(currentBundle)) {
-        stock = incoming;
-        shipment = stock.shipment || [];
-        shipmentMeta = stock.shipmentMeta || { supplier: "", date: "", notes: "" };
-        shipmentHistory = stock.shipmentHistory || [];
-        window.render();
-      }
-    }, (err) => { console.error("onSnapshot error:", err); });
-  } catch (e) { console.error("onSnapshot setup failed:", e); }
 })();
